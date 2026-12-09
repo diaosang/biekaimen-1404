@@ -1437,9 +1437,10 @@ async function probeReal() {
     }
   } catch (e) { /* ignore */ }
   if (REAL.allowed) {
-    const tries = IP_SOURCES.map(([u, map]) => fetchJSON(u, 6000).then(j => { const m = map(j); if (!m || !m.ip || !m.city) throw new Error('no city'); return m; }));
-    try { Object.assign(REAL, await Promise.any(tries)); }
-    catch (e) { try { const j = await fetchJSON('https://api.ipify.org?format=json', 5000); REAL.ip = j.ip || ''; } catch (e2) { /* 离线也能玩 */ } }
+    const get = ([u, map], ms) => fetchJSON(u, ms).then(j => { const m = map(j); if (!m || !m.ip || !m.city) throw new Error('no city'); return m; });
+    try { Object.assign(REAL, await get(IP_SOURCES[0], 4000)); } // 优先中文地名
+    catch (e0) { try { Object.assign(REAL, await Promise.any(IP_SOURCES.slice(1).map(s => get(s, 6000)))); }
+    catch (e) { try { const j = await fetchJSON('https://api.ipify.org?format=json', 5000); REAL.ip = j.ip || ''; } catch (e2) { /* 离线也能玩 */ } } }
   }
   for (const k of ['ip', 'city', 'region', 'country', 'isp']) REAL[k] = String(REAL[k] || '').slice(0, 40);
   REAL.done = true;
