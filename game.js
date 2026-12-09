@@ -329,15 +329,25 @@ function go(app, page, arg) {
   render();
   if (wasLock && app !== 'lock') emit('unlock');
 }
+let lastViewKey = '';
 function render() {
   const v = S.view, fn = VIEWS[v.app] || VIEWS.home;
+  const key = `${v.app}/${v.page || ''}/${v.arg || ''}`, keep = {};
+  if (key === lastViewKey) SCREEN.querySelectorAll('.scroll[id]').forEach(e => { keep[e.id] = e.scrollTop; });
+  lastViewKey = key;
   const extra = (v.app === 'home' && /c3/.test(S.ch)) ? ' late' : '';
-  SCREEN.innerHTML = `<div class="view v-${v.app}${extra}">${fn(v.page, v.arg)}</div>`;
+  SCREEN.innerHTML = `<div class="view v-${v.app} p-${v.page || 'index'}${extra}">${fn(v.page, v.arg)}</div>`;
+  for (const id in keep) { const e = document.getElementById(id); if (e) e.scrollTop = keep[id]; }
   after();
 }
 function refreshIf(app) { if (S.view.app === app) render(); }
 function after() {
   const v = S.view;
+  $('#statusbar').classList.toggle('dk', (v.app === 'food' && v.page !== 'shop') || v.app === 'rate');
+  $('#homebar').classList.toggle('dk', v.app === 'food' || v.app === 'rate');
+  if (v.app === 'food') emit('foodOpen');
+  const so = document.getElementById('fxorder');
+  if (so) { const vw = so.closest('.view'), f = () => vw.classList.toggle('scrolled', so.scrollTop > 220); so.addEventListener('scroll', f, { passive: true }); f(); }
   if (v.app === 'food' && v.page === 'chat') { const sc = $('#chatscroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
   if (v.app === 'sms' && v.page === 't') { const sc = $('#smsscroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
   if (v.app === 'cam') {
@@ -355,7 +365,7 @@ function after() {
 
 let bannerT = 0;
 function notifHTML(n, attrs = '') {
-  const ic = { food: '🍜', sms: '💬', cam: '👁️', album: '🌄', notes: '📝', phone: '📞' }[n.app] || '🔔';
+  const ic = { food: '饱', sms: '💬', cam: '👁️', album: '🌄', notes: '📝', phone: '📞', sys: '⚠️' }[n.app] || '🔔';
   return `<div class="ln" ${attrs}><div class="ic ${n.app}">${ic}</div><div class="tx"><div class="t1">${esc(n.title)}<span>${esc(n.time || '现在')}</span></div><div class="t2">${esc(n.text)}</div></div></div>`;
 }
 function notify(n) {
@@ -382,7 +392,7 @@ function modal(title, html, btn = '知道了') {
     else res();
   });
 }
-function closeModal() { const m = $('#modal'); m.classList.remove('on'); m.innerHTML = ''; }
+function closeModal() { const m = $('#modal'); m.className = ''; m.innerHTML = ''; }
 function showOverlay(cls, html) { const o = $('#overlay'); o.className = 'on ' + cls; o.innerHTML = html; return o; }
 function hideOverlay() { const o = $('#overlay'); o.className = ''; o.innerHTML = ''; }
 function flashPhone() {
@@ -429,7 +439,7 @@ function doorDecide(r) { if (!S.cam.waiting) return; S.cam.waiting = false; emit
 
 /* ---------- 6. 视图 ---------- */
 const APPS = [
-  { id: 'food', name: '饱饱外卖', ic: '🍜' }, { id: 'sms', name: '短信', ic: '💬' }, { id: 'cam', name: '猫眼', ic: '👁️' },
+  { id: 'food', name: '饱饱外卖', ic: '饱' }, { id: 'sms', name: '短信', ic: '💬' }, { id: 'cam', name: '猫眼', ic: '👁️' },
   { id: 'album', name: '相册', ic: '🌄' }, { id: 'browser', name: '浏览器', ic: '🌐' }, { id: 'notes', name: '便签', ic: '📝' },
 ];
 const DOCK = [{ id: 'phone', name: '电话', ic: '📞' }, { id: 'settings', name: '设置', ic: '⚙️' }];
@@ -449,111 +459,302 @@ VIEWS.home = () => `
   <div class="grid">${APPS.map(appIcon).join('')}</div>
   <div class="dock" style="grid-template-columns:repeat(2,1fr)">${DOCK.map(appIcon).join('')}</div>`;
 
-/* 外卖 */
+/* 外卖（浅色黄主题，版式参考主流外卖 App：首页分类+商家流、左右分栏点菜、地图送餐页） */
+const svgI = (p, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const ICP = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  vip: '<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9 4l3 16 3-16"/>',
+  list: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  pin: '<path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  xc: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>',
+  store: '<path d="M4 9 5.5 4h13L20 9M4 9v11h16V9M4 9h16"/><path d="M10 20v-6h4v6"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  wave: '<path d="M7 10a3 3 0 0 1 0 4M10.5 7.5a7 7 0 0 1 0 9M14 5a10.5 10.5 0 0 1 0 14"/>',
+};
+const FI = { m1: 'food_malatang', m2: 'item_m2', m3: 'item_m3', m4: 'item_m4', m5: 'item_m5', f1: 'food_chicken', f2: 'item_f2', f3: 'item_f3', f4: 'item_f4', f5: 'item_f5', ap1: 'food_congee' };
+const itemImg = i => FI[i.id] || (/粥/.test(i.name) ? 'food_congee' : /鸡|薯|年糕|可乐/.test(i.name) ? 'food_chicken' : 'food_malatang');
+const ITEM_META = { m1: [812, 97, 26], m2: [356, 95, 28], m3: [1290, 98, 0], m4: [640, 96, 10], m5: [503, 94, 0], f1: [1022, 96, 35], f2: [1376, 97, 38], f3: [980, 95, 12], f4: [455, 93, 0], f5: [1530, 99, 0] };
+const SHOP_META = {
+  mlt: { sales: 2103, avg: 25, min: 20, fee: 3, feeOld: 5, time: '28分钟', dist: '1.2km', badge: '品牌', brand: '饱饱专送', notice: '深夜营业至凌晨3点，汤底每日现熬，辣度可备注。',
+    coupons: [[3, '无门槛'], [8, '满40可用']], promos: [{ t: '20减3' }, { t: '40减8' }, { t: '夜宵神券', c: 'o' }, { t: '准时宝', c: 'g' }], rec: '汤底很香，深夜救星',
+    cats: [['热销', ['m1', 'm3', 'm4']], ['招牌', ['m1', 'm2']], ['小吃', ['m3']], ['甜品饮料', ['m4', 'm5']]] },
+  fc: { sales: 3398, avg: 32, min: 20, fee: 3, feeOld: 6, time: '25分钟', dist: '0.9km', badge: '24h', brand: '饱饱专送', notice: '24小时营业，现点现炸，请耐心等待。',
+    coupons: [[5, '满35可用'], [2, '无门槛']], promos: [{ t: '新客立减5' }, { t: '35减5' }, { t: '夜宵神券', c: 'o' }, { t: '准时宝', c: 'g' }], rec: '外皮超脆，凌晨也不糊弄',
+    cats: [['热销', ['f1', 'f2', 'f3']], ['炸鸡', ['f1', 'f2']], ['小食', ['f3', 'f4']], ['饮料', ['f5']]] },
+  ap: { sales: 1, avg: 0, min: 0, fee: 0, time: '营业至天亮', dist: '0m', badge: '', brand: '', promos: [{ t: '仅接受预订', c: 'g' }, { t: '#1404', c: 'g' }], rec: '粥一直温着。等人来拿。' },
+};
+const CATS = [['美食', '🍱', '#ffefd6'], ['甜点饮品', '🧋', '#ffe3ea'], ['超市便利', '🏪', '#e2f3ff'], ['蔬菜水果', '🥬', '#e3f7e1'], ['看病买药', '💊', '#e8f0ff'],
+  ['炸鸡汉堡', '🍗', '#fff1dc'], ['夜宵', '🌙', '#ece6ff'], ['粥粉面', '🍜', '#fff4d6'], ['跑腿代购', '🛵', '#e0f7f3'], ['全部分类', '▦', '#f1f1f1']];
+const CLOSED = [['张记生煎包', '🥟', '4.7', 1634, '明日 06:30 营业'], ['好再来烧烤', '🍢', '4.6', 2251, '今日已打烊'], ['半糖甜品屋', '🍰', '4.8', 987, '明日 10:00 营业'], ['堡堡汉堡', '🍔', '4.5', 3120, '明日 07:00 营业']];
+
 VIEWS.food = (page, arg) => {
   if (page === 'shop') return arg === 'ap' ? apShop() : foodShop(arg);
   if (page === 'checkout') return foodCheckout();
   if (page === 'order') return foodOrder();
+  if (page === 'orders') return foodOrders();
   if (page === 'chat') return foodChat();
   return foodHome();
 };
-const foodTabs = on => `<div class="tabs"><div class="${on === 'home' ? 'on' : ''}" data-act="go" data-arg="food"><i>🏠</i>首页</div><div class="${on === 'order' ? 'on' : ''}" data-act="go" data-arg="food/order"><i>🧾</i>订单</div><div data-act="openChat"><i>💬</i>消息</div></div>`;
-function foodHome() {
-  const late = S.ch !== 'intro';
-  const shops = ['mlt', 'fc', 'ap'].map(id => {
-    const s = SHOPS[id], closed = late && id !== 'ap';
-    return `<div class="shop ${closed ? 'dim' : ''} ${id === 'ap' ? 'weird' : ''}" data-act="go" data-arg="food/shop/${id}">
-      <img src="${IMG(s.img)}"><div class="si"><div class="sn">${s.name}</div>
-      <div class="sm">★${s.rate} · ${s.sales} · ${closed ? '已打烊' : s.eta}</div>
-      <div class="st">${s.tags.map(t => `<span class="tag ${id === 'ap' ? 'g' : ''}">${t}</span>`).join('')}</div></div></div>`;
-  }).join('');
-  return `<div class="fh"><div class="addr" style="${S.order && S.order.addr ? 'color:#7a0b00' : ''}">📍 送至：${esc((S.order && S.order.addr) || '青禾公寓 14栋 1404')} ▾</div><div class="brand">饱饱外卖</div><div class="search">🔍 深夜想吃点什么？</div></div>
-  <div class="scroll">
-    <div class="coupon"><div><b>¥14.04</b> <span>夜宵券 · 满30可用</span></div><span>${late ? '已过期' : '00:30 过期'}</span></div>
-    <div class="sec">${late ? '深夜 · 附近只剩一家还开着' : '深夜还在营业'}</div>${shops}
-    <div style="text-align:center;color:#444;font-size:12px;padding:20px">—— 夜深了，附近只剩这些店 ——</div>
-  </div>${foodTabs('home')}`;
-}
+const foodTabs = on => `<div class="fx-tabs">${[['home', '首页', 'home', 'food'], ['vip', '会员', 'vip', ''], ['orders', '订单', 'list', 'food/orders'], ['me', '我的', 'me', '']]
+  .map(([k, t, ic, to]) => `<div class="${on === k ? 'on' : ''}" ${to ? `data-act="go" data-arg="${to}"` : 'data-act="toast" data-arg="夜深了，先吃点东西吧"'}>${svgI(ICP[ic], 23)}<span>${t}</span></div>`).join('')}</div>`;
 function cartSum() {
   const shop = SHOPS[S.shopId], list = [];
   if (shop && shop.items) for (const it of shop.items) if (S.cart[it.id]) list.push({ ...it, qty: S.cart[it.id] });
   return { list, sum: list.reduce((a, b) => a + b.price * b.qty, 0), n: list.reduce((a, b) => a + b.qty, 0) };
 }
-function foodShop(id) {
-  const s = SHOPS[id];
-  const items = s.items.map(it => {
-    const q = S.shopId === id ? (S.cart[it.id] || 0) : 0;
-    return `<div class="item"><div class="in"><b>${it.name}</b><small>${it.desc}</small><div class="pr">¥${it.price}</div></div>
-    <div class="qty">${q ? `<button class="minus" data-act="sub" data-arg="${it.id}">−</button><span>${q}</span>` : ''}<button class="plus" data-act="add" data-arg="${it.id}">+</button></div></div>`;
+function ckTotals() {
+  const { list, sum } = cartSum(), m = SHOP_META[S.shopId] || { fee: 3 };
+  const fee = m.fee, pack = 1, cp = sum + fee + pack >= 30 ? 14.04 : 0;
+  return { list, sum, fee, pack, cp, total: +(sum + fee + pack - cp).toFixed(2) };
+}
+function shopCard(id) {
+  const s = SHOPS[id], m = SHOP_META[id];
+  return `<div class="fx-shop ${id === 'ap' ? 'weird' : ''}" data-act="go" data-arg="food/shop/${id}">
+    <div class="fx-simg"><img src="${IMG(s.img)}">${m.badge ? `<i>${m.badge}</i>` : ''}</div>
+    <div class="fx-si"><div class="fx-sn">${s.name}</div>
+      <div class="fx-sm"><b>${s.rate}分</b>月售${m.sales}${m.avg ? `　人均¥${m.avg}` : ''}<span>${m.time} ${m.dist}</span></div>
+      <div class="fx-sm2">起送¥${m.min}　配送¥${m.fee}${m.feeOld ? ` <s>¥${m.feeOld}</s>` : ''}${m.brand ? `<span class="brand">${m.brand}</span>` : ''}</div>
+      <div class="fx-tags">${m.promos.map(p => `<em class="${p.c || ''}">${p.t}</em>`).join('')}</div>
+      ${m.rec ? `<div class="fx-rec">“${m.rec}”</div>` : ''}</div></div>`;
+}
+function foodHome() {
+  const late = S.ch !== 'intro', moved = !!(S.order && S.order.addr);
+  const addr = (S.order && S.order.addr) || '青禾公寓14栋1404';
+  const open = late ? ['ap'] : ['mlt', 'fc', 'ap'];
+  const closed = CLOSED.map(c => ({ name: c[0], emo: c[1], rate: c[2], sales: c[3], note: c[4] }));
+  if (late) closed.unshift({ id: 'mlt', note: '今日已打烊' }, { id: 'fc', note: '暂停营业' });
+  const closedHTML = closed.map(c => {
+    const s = c.id ? SHOPS[c.id] : null, m = c.id ? SHOP_META[c.id] : null;
+    return `<div class="fx-shop closed" data-act="toast" data-arg="商家休息中，看看别家吧"><div class="fx-simg">${s ? `<img src="${IMG(s.img)}">` : `<div class="emo">${c.emo}</div>`}</div>
+      <div class="fx-si"><div class="fx-sn">${s ? s.name : c.name}</div><div class="fx-sm"><b>${s ? s.rate : c.rate}分</b>月售${m ? m.sales : c.sales}<span>${c.note}</span></div><div class="fx-sm2">起送¥20　配送¥3</div></div></div>`;
   }).join('');
+  return `<div class="fx-top"><div class="fx-loc"><b class="${moved ? 'warn' : ''}">${svgI(ICP.pin, 18)}${esc(addr)}</b><span>▾</span><i class="fx-msg">${svgI(ICP.bell)}</i></div>
+    <div class="fx-search"><span>${svgI(ICP.search, 16)}麻辣烫</span><b>搜索</b></div></div>
+  <div class="scroll fx-page" id="fxhome">
+    <div class="fx-cats">${CATS.map(c => `<div class="fx-cat" data-act="toast" data-arg="${late ? '夜深了，附近该品类商家都已休息' : '附近该品类商家已休息，试试夜宵吧'}"><i style="background:${c[2]}">${c[1]}</i>${c[0]}</div>`).join('')}</div>
+    <div class="fx-banner ${late ? 'off' : ''}"><div><b>深夜食堂 · 夜宵神券</b><small>${late ? '活动已结束' : '满30减14.04 · 00:30 过期'}</small></div><span>${late ? '已过期' : '去使用'}</span></div>
+    <div class="fx-filter"><b>综合排序 ▾</b><span>距离最近</span><span>销量最高</span><span>筛选</span></div>
+    ${open.map(shopCard).join('')}
+    <div class="fx-closed-h">—— 以下商家已休息 ——</div>${closedHTML}
+    <div class="fx-end">夜深了，附近还在营业的商家不多</div>
+  </div>${foodTabs('home')}`;
+}
+const itemRow = shopId => id => {
+  const it = SHOPS[shopId].items.find(x => x.id === id), mt = ITEM_META[id];
+  const q = S.shopId === shopId ? (S.cart[id] || 0) : 0;
+  return `<div class="fx-item"><img src="${IMG(FI[id])}"><div class="fx-ii"><b>${it.name}</b><small>${it.desc}</small><small class="g">月售${mt[0]}　好评率${mt[1]}%</small>
+    <div class="fx-ip"><span class="pr"><i>¥</i>${it.price}</span>${mt[2] ? `<s>¥${mt[2]}</s>` : ''}<div class="fx-qty">${q ? `<button class="mi" data-act="sub" data-arg="${id}">−</button><span>${q}</span>` : ''}<button class="pl" data-act="add" data-arg="${id}">+</button></div></div></div></div>`;
+};
+function foodShop(id) {
+  const s = SHOPS[id], m = SHOP_META[id];
   const { n, sum } = S.shopId === id ? cartSum() : { n: 0, sum: 0 };
-  return `<div class="shop-hero" style="background-image:url(${IMG(s.img)})"><div class="back" data-act="go" data-arg="food">‹</div></div>
-  <div class="shop-ti"><h2>${s.name}</h2><p>★${s.rate} · ${s.sales} · ${s.eta} · 配送费 ¥3</p></div>
-  <div class="scroll">${items}<div style="height:20px"></div></div>
-  <div class="cartbar"><div class="ct">${n ? `已选 ${n} 件 <b>¥${sum}</b>` : '还没选餐品'}</div><button class="${n ? '' : 'no'}" data-act="checkout">去结算</button></div>`;
+  const lack = m.min - sum, ok = n && lack <= 0;
+  return `<div class="fx-hero" style="background-image:url(${IMG(s.img)})"><div class="fx-back" data-act="go" data-arg="food">‹</div><div class="fx-hact"><i>☆</i><i>⋯</i></div></div>
+  <div class="fx-shead"><img src="${IMG(s.img)}"><div><h2>${s.name}</h2><p>${s.rate}分 · 月售${m.sales} · 约${m.time} · ${m.dist}</p></div></div>
+  <div class="fx-notice">公告：${m.notice}</div>
+  <div class="fx-coupons">${m.coupons.map(c => `<span><b>¥${c[0]}</b>${c[1]}<i>领</i></span>`).join('')}<span class="fx-cp2">${m.promos[0].t}</span></div>
+  <div class="fx-stabs"><b>点菜</b><span>评价 ${s.rate}</span><span>商家</span></div>
+  <div class="fx-menu">
+    <div class="fx-side">${m.cats.map((c, i) => `<div class="${i ? '' : 'on'}" data-act="cat" data-arg="${i}">${c[0]}</div>`).join('')}</div>
+    <div class="fx-items scroll" id="fxitems">${m.cats.map((c, i) => `<div class="fx-ch" id="fxc${i}">${c[0]}</div>${c[1].map(itemRow(id)).join('')}`).join('')}<div style="height:96px"></div></div>
+  </div>
+  <div class="fx-cart"><div class="fx-cicon ${n ? 'on' : ''}">${svgI(ICP.bag, 24)}${n ? `<i>${n}</i>` : ''}</div>
+    <div class="fx-ct">${n ? `<b>¥${sum}</b>` : '<span>未选购商品</span>'}<small>另需配送费¥${m.fee}</small></div>
+    <button class="${ok ? '' : 'no'}" data-act="checkout">${ok ? '去结算' : (n ? `差¥${lack}起送` : `¥${m.min}起送`)}</button></div>`;
 }
 function apShop() {
-  return `<div class="shop-hero" style="background-image:url(${IMG('food_congee')})"><div class="back" data-act="go" data-arg="food">‹</div></div>
-  <div class="shop-ti"><h2>阿婆夜粥</h2><p>★5.0 · 月售 1 · 营业至天亮</p></div>
-  <div class="scroll">
-    <div class="item"><div class="in"><b>白粥</b><small>一碗，温的</small><div class="pr">¥0.00</div></div><div class="qty"><span style="color:#666;font-size:12px">仅限预订 #1404</span></div></div>
-    <div class="sec">评价（1）</div>
-    <div class="review"><div class="rn"><span>匿名用户 · 1404</span><span>2023-12-08</span></div>（该用户未填写评价）<br><span style="color:#777">骑手：陈默 · 送达用时：——</span></div>
-    <div class="review"><div class="rn"><span>商家回复</span><span>每年 12-08</span></div>粥一直温着。等人来拿。</div>
+  return `<div class="fx-hero" style="background-image:url(${IMG('food_congee')})"><div class="fx-back" data-act="go" data-arg="food">‹</div></div>
+  <div class="fx-shead"><img src="${IMG('food_congee')}"><div><h2>阿婆夜粥</h2><p>5.0分 · 月售1 · 营业至天亮 · 0m</p></div></div>
+  <div class="fx-notice">公告：本店只做一碗粥。等人来拿。</div>
+  <div class="scroll fx-page" id="fxap">
+    <div class="fx-card"><div class="fx-item"><img src="${IMG('food_congee')}"><div class="fx-ii"><b>白粥</b><small>一碗，温的</small><small class="g">月售1　好评率100%</small>
+      <div class="fx-ip"><span class="pr"><i>¥</i>0</span><span class="fx-only">仅限预订 #1404</span></div></div></div></div>
+    <div class="fx-card"><h4>评价（1）</h4>
+      <div class="fx-rev"><div class="fx-rvh"><span class="av">匿</span><b>匿名用户 · 1404</b><small>2023-12-08</small></div><p class="g">（该用户未填写评价）</p><small class="g">骑手：陈默 · 送达用时：——</small></div>
+      <div class="fx-rev"><div class="fx-rvh"><span class="av">商</span><b>商家回复</b><small>每年 12-08</small></div><p>粥一直温着。等人来拿。</p></div></div>
   </div>`;
 }
 function foodCheckout() {
-  const { list, sum } = cartSum();
-  const fee = 3, pack = 1, cp = sum + fee + pack >= 30 ? 14.04 : 0;
-  const total = (sum + fee + pack - cp).toFixed(2);
-  return `${backH('确认订单', `food/shop/${S.shopId}`)}
-  <div class="scroll">
-    <div class="card"><h4>📍 青禾公寓 14栋 1404</h4><div style="font-size:13px;color:#999">林 · 尾号 1404 · 立即送出（预计 00:41 送达）</div>${hasPlace() ? `<div style="font-size:12px;color:#d9a46a;margin-top:6px">📡 当前定位：${esc(place(true))}（与收货地址不一致）</div>` : ''}</div>
-    <div class="card"><h4>${SHOPS[S.shopId].name}</h4>${list.map(i => `<div class="row2"><span>${i.name} ×${i.qty}</span><span>¥${i.price * i.qty}</span></div>`).join('')}
-      <div class="row2"><span>打包费</span><span>¥${pack}</span></div><div class="row2"><span>配送费</span><span>¥${fee}</span></div>
-      <div class="row2"><span>夜宵券</span><span style="color:#ff7a3a">${cp ? '-¥14.04' : '未满30元'}</span></div></div>
-    <div class="card"><h4>备注</h4><div class="chips">${MEMOS.map(n => `<span class="chip ${S.note === n ? 'on' : ''}" data-act="memo" data-arg="${n}">${n}</span>`).join('')}</div></div>
-    <div class="card" style="font-size:12px;color:#7a9;line-height:1.6">🛡 深夜订单已自动开启「饱饱安心送」：骑手到门口需报出核验码。</div>
+  const t = ckTotals(), s = SHOPS[S.shopId], m = SHOP_META[S.shopId];
+  return `<div class="fx-ck-top"><div class="fx-hdr"><span class="back" data-act="go" data-arg="food/shop/${S.shopId}">‹</span>提交订单</div>
+    <div class="fx-addr"><b>青禾公寓 14栋 1404</b><span>林　138****1404</span>${hasPlace() ? `<em>📡 当前定位：${esc(place(true))}，与收货地址不一致</em>` : ''}</div>
+    <div class="fx-when"><span>立即送出</span><b>大约 00:41 送达 ›</b></div></div>
+  <div class="scroll fx-page" id="fxck">
+    <div class="fx-card"><div class="fx-ch2"><img src="${IMG(s.img)}">${s.name}</div>
+      ${t.list.map(i => `<div class="fx-li"><img src="${IMG(FI[i.id])}"><div><b>${i.name}</b><small>x${i.qty}</small></div><span>¥${i.price * i.qty}</span></div>`).join('')}
+      <div class="fx-row"><span>打包费</span><span>¥${t.pack}</span></div>
+      <div class="fx-row"><span>配送费</span><span>${m.feeOld ? `<s class="g">¥${m.feeOld}</s> ` : ''}¥${t.fee}</span></div>
+      <div class="fx-row"><span><em class="fx-red">券</em>夜宵神券</span><span class="fx-redt">${t.cp ? '-¥14.04' : '满¥30可用'}</span></div>
+      <div class="fx-row sum"><span>已优惠 ¥${t.cp ? '14.04' : '0'}</span><span>小计 <b>¥${t.total.toFixed(2)}</b></span></div></div>
+    <div class="fx-card">
+      <div class="fx-row"><span>餐具数量</span><span>依据餐量提供 ›</span></div>
+      <div class="fx-row col"><span>备注</span><div class="fx-chips">${MEMOS.map(n => `<span class="chip ${S.note === n ? 'on' : ''}" data-act="memo" data-arg="${n}">${n}</span>`).join('')}</div></div>
+      <div class="fx-row"><span>发票</span><span class="g">本店不支持开发票</span></div></div>
+    <div class="fx-card fx-safetip">🛡 <b>饱饱安心送</b> 已自动开启：深夜订单骑手到门口需报出核验码，核对无误再开门。</div>
+    <div style="height:16px"></div>
   </div>
-  <button class="paybtn" data-act="pay">确认支付 ¥${total}</button>`;
+  <div class="fx-paybar"><div>合计 <b>¥${t.total.toFixed(2)}</b><small>${t.cp ? '已优惠¥14.04' : ''}</small></div><button data-act="pay">提交订单</button></div>`;
+}
+
+/* 送餐页地图（SVG 绘制，骑手头像沿路线移动） */
+const ROUTE = [[70, 256], [70, 232], [150, 232], [150, 170], [236, 170], [236, 136], [296, 136]];
+const RSEG = (() => { const a = [0]; for (let i = 1; i < ROUTE.length; i++) a.push(a[i - 1] + Math.hypot(ROUTE[i][0] - ROUTE[i - 1][0], ROUTE[i][1] - ROUTE[i - 1][1])); return a; })();
+function routeAt(t) {
+  const L = RSEG[RSEG.length - 1] * Math.max(0, Math.min(1, t));
+  for (let i = 1; i < ROUTE.length; i++) {
+    if (L <= RSEG[i]) { const k = (L - RSEG[i - 1]) / ((RSEG[i] - RSEG[i - 1]) || 1); return { x: ROUTE[i - 1][0] + (ROUTE[i][0] - ROUTE[i - 1][0]) * k, y: ROUTE[i - 1][1] + (ROUTE[i][1] - ROUTE[i - 1][1]) * k, i }; }
+  }
+  const p = ROUTE[ROUTE.length - 1]; return { x: p[0], y: p[1], i: ROUTE.length - 1 };
+}
+const remainPts = p => [[p.x, p.y], ...ROUTE.slice(p.i)].map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
+function riderT(o) { if (o.ch === 3 && o.addr && o.status < 6) return o.t3 || 0.05; if (o.ch > 1) return 1; const v = [0, 0, 0.03, o.t || 0.12, 0.97, 1, 1][o.status]; return v == null ? 1 : v; }
+function bubbleText(o) {
+  if (o.ch === 2) return '已在你门口 1096 天';
+  if (o.ch === 3 && o.status >= 6) return '已送达';
+  if (o.ch === 3) return o.addr ? `正在赶来 · 距你 ${((1 - riderT(o)) * 1.8).toFixed(1)}km` : '就在门外，等你签收';
+  return ['等待商家接单', '骑手正在赶往商家', '骑手已取餐', `距你 ${((1 - riderT(o)) * 1.8).toFixed(1)}km`, '骑手已到楼下', '已送达', '已送达'][o.status] || '已送达';
+}
+function mapSVG(o) {
+  const p = routeAt(riderT(o)), txt = bubbleText(o), bw = 24 + txt.length * 11;
+  const shop = o.ch === 1 ? (SHOPS[S.shopId] || SHOPS.mlt).name : '阿婆夜粥';
+  const home = o.addr ? '你的位置 · ' + o.addr.replace('（你当前的位置）', '') : '青禾公寓14栋';
+  const xs = [-10, 70, 150, 236, 296, 400], ys = [-10, 136, 170, 232, 300, 350];
+  let blocks = '';
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    const x = xs[i] + 9, y = ys[j] + 9, w = xs[i + 1] - xs[i] - 18, h = ys[j + 1] - ys[j] - 18;
+    if (w < 8 || h < 8) continue;
+    if (i === 3 && j === 2) { blocks += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#cfe8c2"/><text x="${x + w / 2}" y="${y + h / 2 + 3}" text-anchor="middle" font-size="9" fill="#5f9a52">滨河公园</text>`; continue; }
+    if (w > 60) blocks += `<rect x="${x}" y="${y}" width="${w / 2 - 4}" height="${h}" rx="4" fill="#e8e4dc"/><rect x="${x + w / 2 + 4}" y="${y}" width="${w / 2 - 4}" height="${h}" rx="4" fill="#ebe7df"/>`;
+    else blocks += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="#e8e4dc"/>`;
+  }
+  const road = (d, w) => `<path d="${d}" stroke="#dbd5ca" stroke-width="${w + 3}" fill="none"/><path d="${d}" stroke="#fff" stroke-width="${w}" fill="none"/>`;
+  const roads = [['M-10 232H400', 13], ['M150 -10V360', 12], ['M-10 136H400', 10], ['M70 -10V360', 9], ['M236 -10V360', 9], ['M-10 170H400', 7], ['M296 -10V360', 7], ['M-10 300H400', 8]].map(r => road(...r)).join('');
+  const lbl = (x, y, t, rot) => `<text x="${x}" y="${y}" font-size="9" fill="#a39d92" text-anchor="middle" ${rot ? `transform="rotate(90 ${x} ${y})"` : ''}>${t}</text>`;
+  const sw = 20 + shop.length * 10, hw = Math.min(250, 20 + home.length * 10), hx = ROUTE[ROUTE.length - 1][0], hlx = Math.min(Math.max(-hw / 2, 8 - hx), 382 - hx - hw);
+  return `<svg class="fx-svg" viewBox="0 0 390 340" preserveAspectRatio="xMidYMid slice">
+    <defs><filter id="fsh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="1" stdDeviation="1.6" flood-opacity=".28"/></filter><clipPath id="clipav"><circle r="14"/></clipPath></defs>
+    <rect width="390" height="340" fill="#f2efe9"/>
+    <path d="M-10 74 C 40 98 64 44 136 -10" stroke="#b9dbf3" stroke-width="18" fill="none"/>
+    ${blocks}${roads}
+    ${lbl(110, 235, '青禾路')}${lbl(112, 139, '建设路')}${lbl(150, 84, '老街', 1)}${lbl(236, 204, '滨河路', 1)}${lbl(266, 173, '光明巷')}
+    <circle cx="190" cy="206" r="6" fill="#2d7ff9"/><text x="190" y="208.5" font-size="7" fill="#fff" text-anchor="middle" font-weight="700">M</text><text x="200" y="209" font-size="9" fill="#666">青禾站</text>
+    <circle cx="100" cy="196" r="3.5" fill="#ff9f43"/><text x="106" y="199" font-size="9" fill="#888">便利店</text>
+    <text x="345" y="92" font-size="9" fill="#888" text-anchor="middle">青禾小学</text>
+    <polyline points="${ROUTE.map(q => q.join(',')).join(' ')}" stroke="#fff" stroke-width="8" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="${ROUTE.map(q => q.join(',')).join(' ')}" stroke="#c9c9c9" stroke-width="4.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline id="fxremain" points="${remainPts(p)}" stroke="#ff8a00" stroke-width="4.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <g transform="translate(${ROUTE[0][0]},${ROUTE[0][1]})" filter="url(#fsh)"><circle r="12" fill="#fff" stroke="#ff8a00" stroke-width="2.5"/><text y="4.3" text-anchor="middle" font-size="12" font-weight="700" fill="#ff8a00">商</text>
+      <rect x="${-sw / 2}" y="16" width="${sw}" height="18" rx="9" fill="#fff"/><text y="28.5" text-anchor="middle" font-size="10" fill="#444">${esc(shop)}</text></g>
+    <g transform="translate(${ROUTE[ROUTE.length - 1][0]},${ROUTE[ROUTE.length - 1][1]})" filter="url(#fsh)"><path d="M0 0C-9-12-13-17-13-24a13 13 0 0 1 26 0c0 7-4 12-13 24z" fill="#FFD100" stroke="#d9a400"/><text y="-20" text-anchor="middle" font-size="11" font-weight="700" fill="#222">收</text>
+      <rect x="${hlx}" y="6" width="${hw}" height="18" rx="9" fill="${o.addr ? '#ff4a26' : '#fff'}"/><text x="${hlx + hw / 2}" y="18.5" text-anchor="middle" font-size="10" fill="${o.addr ? '#fff' : '#444'}">${esc(home)}</text></g>
+    <g id="fxrider" class="fx-rg" style="transform:translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)">
+      <g filter="url(#fsh)"><rect id="fxbubr" x="${-bw / 2}" y="-58" width="${bw}" height="24" rx="12" fill="#fff"/><path d="M-5 -34.5h10l-5 5z" fill="#fff"/></g>
+      <text id="fxbub" y="-42" text-anchor="middle" font-size="11.5" font-weight="600" fill="#222">${esc(txt)}</text>
+      <circle r="17" fill="#FFD100" filter="url(#fsh)"/><image href="img/avatar.jpg" x="-14" y="-14" width="28" height="28" clip-path="url(#clipav)" preserveAspectRatio="xMidYMid slice"/>
+    </g></svg>`;
+}
+function mapTick() {
+  const o = S.order; if (!o) return;
+  if (o.ch === 1 && o.status === 3) o.t = (o.t || 0.12) + (0.86 - (o.t || 0.12)) * 0.012;
+  if (o.ch === 3 && o.addr) o.t3 = Math.min(0.995, (o.t3 || 0.05) + 0.0016);
+  if (!(S.view.app === 'food' && S.view.page === 'order')) return;
+  const g = document.getElementById('fxrider'); if (!g) return;
+  const p = routeAt(riderT(o));
+  g.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
+  const tx = document.getElementById('fxbub'), txt = bubbleText(o);
+  if (tx && tx.textContent !== txt) { tx.textContent = txt; const r = document.getElementById('fxbubr'); if (r) { const w = 24 + txt.length * 11; r.setAttribute('x', -w / 2); r.setAttribute('width', w); } }
+  const rem = document.getElementById('fxremain'); if (rem) rem.setAttribute('points', remainPts(p));
+}
+function orderHead(o) {
+  if (o.mode === 'moved') return { big: '骑手正在前往你的位置', sub: '<span class="red">收货地址已被修改</span> · 订单信息已隐藏' };
+  if (o.mode === 'error') return { big: o.ch === 1 && o.status >= 5 ? '订单已送达' : '订单状态异常', sub: '网络异常，部分信息暂时无法加载' };
+  if (o.ch === 1) {
+    const B = ['订单已提交', '商家正在备餐', '骑手已取餐', '骑手正在送货', '骑手即将送达', '订单已送达', '订单已送达'];
+    const U = ['等待商家接单…', '商家已接单，骑手正在赶往商家', '骑手已取餐，正在火速赶来', '预计 <b>00:41</b> 送达 · 饱饱安心送', '骑手已到楼下，请留意敲门声', '感谢你对饱饱外卖的信任', '感谢你对饱饱外卖的信任'];
+    return { big: B[o.status], sub: U[o.status] };
+  }
+  if (o.ch === 2) return { big: '骑手正在送货', sub: '<span class="red">已超时 1096 天</span> · 原定 2023-12-08 04:00 送达' };
+  return { big: o.status >= 6 ? '订单已送达' : '等待签收', sub: '<span class="red">已超时 1096 天</span> · 请在天亮前签收' };
 }
 function foodOrder() {
-  const o = S.order, head = backH('订单详情', 'food/');
-  if (!o) return head + `<div class="oerr"><div class="e2">暂无进行中的订单</div></div>` + foodTabs('order');
-  if (o.mode === 'error') {
-    const done = o.ch === 1 && o.status >= 5;
-    return head + `<div class="oerr"><div class="e1">⚠</div><div class="e2 glitch-txt">${done ? '订单已送达' : '订单信息加载失败'}</div><div class="e3">ERR_1404 · DATA_CORRUPTED</div>
-      <div class="e3" style="color:#555;line-height:1.7">骑手信息已隐藏<br>请在【猫眼】中当面核对</div>${o.addr ? `<div class="e3" style="color:#ff6a5a">收货地址已更新：${esc(o.addr)}</div>` : ''}<button class="btn" data-act="openChat">联系骑手</button></div>` + foodTabs('order');
-  }
-  const cor = o.mode === 'corrupt';
+  const o = S.order;
+  if (!o) return foodOrders();
+  const cor = o.mode === 'corrupt', moved = o.mode === 'moved', err = o.mode === 'error' || moved;
   const X = t => cor ? `<span class="corrupt glitch-txt">${esc(garble(String(t)))}</span>` : esc(t);
-  const ST1 = ['已下单', '商家已接单', '骑手已取餐', '配送中', '骑手即将送达', '已送达', '已送达'];
-  let big, sub;
-  if (o.ch === 1) { big = ST1[o.status]; sub = o.status >= 5 ? '感谢使用饱饱外卖' : '预计 00:41 送达 · 饱饱安心送'; }
-  else if (o.ch === 2) { big = '配送中'; sub = '<span style="color:#ff6a5a">已超时 1096 天</span>'; }
-  else { big = o.status >= 6 ? '已送达' : '待签收'; sub = '<span style="color:#ff6a5a">已超时 1096 天 · 请在天亮前签收</span>'; }
-  const steps = [0, 1, 2, 3, 4].map(i => `<i class="${(o.ch > 1 || i <= o.status) ? 'on' : ''}"></i>`).join('');
-  const flash = o.mode === 'flash' ? `<div class="flashbar">⚠ 订单数据正在损坏，请尽快记住关键信息<div class="bar"><i id="fbar"></i></div></div>` : '';
-  const refresh = cor && o.refreshLeft ? `<div style="text-align:center;margin:4px 0 8px"><button class="btn pri" data-act="orderRefresh">刷新（剩余 1 次）</button></div>` : '';
-  const items = o.items.map(i => `<div class="row2"><span>${X(i.name)} ×${i.qty}</span><span>¥${(i.price * i.qty).toFixed(2)}</span></div>`).join('');
-  return head + flash + `<div class="scroll">
-    <div class="ost"><div class="big">${big}</div><div class="sub">${sub}</div><div class="steps">${steps}</div></div>${refresh}
-    <div class="card rider"><img src="${IMG('avatar')}" style="${cor ? 'filter:contrast(3) brightness(.4) hue-rotate(90deg)' : ''}"><div class="ri"><b>${X('陈默')}</b><span class="wid">工号 ${X(S.workId)}</span><span>★4.97 · 黄色头盔 · 电动车</span></div><button data-act="openChat">联系骑手</button></div>
-    <div class="card safe"><div class="sh">🛡 饱饱安心送 · 深夜防冒充</div><div class="code">${X(S.codes[o.ch])}</div><div class="stx">骑手到门口会报出这串<b>核验码</b>。开门前请在【猫眼】中核对<b>姓名 / 工号 / 核验码 / 餐品</b>，全部一致再开门。</div></div>
-    <div class="card"><h4>${X(o.shop)}</h4>${items}<div class="row2"><span>送至</span><span style="${o.addr ? 'color:#ff6a5a' : ''}">${X(o.addr || '青禾公寓 14栋 1404')}</span></div><div class="row2"><span>备注</span><span>${X(o.note)}</span></div><div class="row2"><span>下单时间</span><span>${X(o.time)}</span></div><div class="row2"><span>订单号</span><span style="font-size:12px">${X(o.no)}</span></div></div>
-  </div>` + foodTabs('order');
+  const hd = orderHead(o);
+  const mapCls = o.mode === 'error' ? 'err' : moved ? 'moved glitch' : (o.ch > 1 ? 'old' + (o.ch === 3 ? ' glitch' : '') : '');
+  const flash = o.mode === 'flash' ? `<div class="fx-flash">⚠ 订单数据正在损坏，请尽快记住关键信息<div class="bar"><i id="fbar"></i></div></div>` : '';
+  const refresh = cor && o.refreshLeft ? `<button class="fx-refresh" data-act="orderRefresh">刷新订单（剩余 1 次）</button>` : '';
+  const shopImg = o.ch === 1 ? (SHOPS[S.shopId] || SHOPS.mlt).img : 'food_congee';
+  const mid = err
+    ? `<div class="fx-card fx-err"><div class="e1">⚠</div><b class="glitch-txt">${moved ? '订单信息已隐藏' : o.ch === 1 && o.status >= 5 ? '订单已送达' : '订单信息加载失败'}</b><small class="mono">ERR_1404 · DATA_CORRUPTED</small><small>骑手信息已隐藏，请在【猫眼】中当面核对</small>${o.addr ? `<small class="red">收货地址已更新：${esc(o.addr)}</small>` : ''}<button data-act="openChat">联系骑手</button></div>`
+    : `<div class="fx-card fx-rc"><img src="${IMG('avatar')}" class="${cor ? 'cor' : ''}"><div class="fx-ri"><b>${X('陈默')}<em>饱饱专送</em></b><span>工号 <i class="mono">${X(S.workId)}</i> · ★4.97</span><small>黄色头盔 · 电动车 · 已安全配送 3127 单</small></div>
+        <button class="fx-ib" data-act="openChat">${svgI(ICP.chat)}<span>消息</span></button><button class="fx-ib" data-act="riderCall">${svgI(ICP.phone)}<span>电话</span></button></div>
+      <div class="fx-card fx-acts"><div data-act="urge">${svgI(ICP.clock)}<span>催单</span></div><div data-act="toast" data-arg="骑手已取餐，暂不支持修改地址">${svgI(ICP.pin)}<span>改地址</span></div><div data-act="toast" data-arg="骑手已取餐，无法取消订单">${svgI(ICP.xc)}<span>取消订单</span></div><div data-act="toast" data-arg="商家已休息，请稍后再试">${svgI(ICP.store)}<span>联系商家</span></div></div>
+      <div class="fx-card fx-safe"><div class="fx-sh">${svgI(ICP.shield, 18)}饱饱安心送 · 送达核验码</div><div class="fx-code">${X(S.codes[o.ch])}</div><p>骑手到门口会报出这串核验码。开门前请在【猫眼】中核对<b>姓名 / 工号 / 核验码 / 餐品</b>，全部一致再开门。</p></div>`;
+  const items = o.items.map(i => `<div class="fx-li"><img src="${IMG(itemImg(i))}"><div><b>${X(i.name)}</b><small>x${i.qty}</small></div><span>¥${(i.price * i.qty).toFixed(2)}</span></div>`).join('');
+  const total = o.ch === 1 ? (o.total || 0) : 0;
+  return `<div class="fx-map ${mapCls}">${mapSVG(o)}${o.mode === 'error' ? '<div class="fx-maperr">地图加载失败<small>ERR_1404</small></div>' : ''}</div>
+  <div class="fx-otop">订单详情</div><div class="fx-mback" data-act="go" data-arg="food/orders">‹</div><div class="fx-mkf">客服</div>
+  <div class="fx-sheet2 scroll" id="fxorder"><div class="fx-sin">
+    <div class="fx-sthead"><div class="fx-grab"></div><h2>${hd.big}</h2><p>${hd.sub}</p>${refresh}</div>
+    ${flash}${mid}
+    <div class="fx-card"><div class="fx-ch2"><img src="${IMG(shopImg)}">${X(o.shop)}<span>›</span></div>${items}
+      <div class="fx-row"><span>配送费</span><span>¥${o.ch === 1 ? '3.00' : '0.00'}</span></div><div class="fx-row sum"><span></span><span>实付 <b>¥${total.toFixed(2)}</b></span></div></div>
+    <div class="fx-card"><h4>订单信息</h4>
+      <div class="fx-row"><span>送达地址</span><span class="${o.addr ? 'red' : ''}">${X(o.addr || '青禾公寓 14栋 1404')}<br><small class="g">林 138****1404</small></span></div>
+      <div class="fx-row"><span>备注</span><span>${X(o.note)}</span></div>
+      <div class="fx-row"><span>配送服务</span><span>饱饱专送 · 安心送</span></div>
+      <div class="fx-row"><span>订单号码</span><span>${X(o.no)}<em class="fx-copy">复制</em></span></div>
+      <div class="fx-row"><span>下单时间</span><span>${X(o.time)}</span></div>
+      <div class="fx-row"><span>支付方式</span><span>${o.ch === 1 ? '零钱支付' : '预订（免单）'}</span></div></div>
+  </div></div>`;
+}
+function foodOrders() {
+  const o = S.order, rows = [];
+  const card = (img, name, st, cls, line, price, time, btns, to) => `<div class="fx-oc" ${to ? `data-act="go" data-arg="${to}"` : ''}><div class="fx-och"><img src="${IMG(img)}"><b>${esc(name)} ›</b><span class="${cls}">${st}</span></div>
+    <div class="fx-oci">${esc(line)}<span>¥${price}</span></div><div class="fx-ocb"><small>${time}</small>${btns.map(b => `<button class="${b[1] || ''}">${b[0]}</button>`).join('')}</div></div>`;
+  const shop = SHOPS[S.shopId] || SHOPS.mlt;
+  const first = S.order1.length ? S.order1[0].name + (S.order1.length > 1 ? ` 等${S.order1.reduce((a, b) => a + b.qty, 0)}件` : ` x${S.order1[0].qty}`) : '';
+  if (o && o.ch === 1) rows.push(card(shop.img, shop.name, o.status >= 5 ? '已送达' : ['等待接单', '商家备餐中', '骑手已取餐', '骑手配送中', '即将送达'][o.status], o.status >= 5 ? '' : 'hot', first, (o.total || 0).toFixed(2), '今天 00:16', o.status >= 5 ? [['再来一单'], ['评价', 'y']] : [['联系骑手', 'y']], 'food/order'));
+  if (o && o.ch > 1) {
+    rows.push(card('food_congee', '阿婆夜粥', o.ch === 3 ? '待签收' : '配送中', 'red', '白粥 x1', '0.00', '2023-12-08 03:33', [['查看订单', 'y']], 'food/order'));
+    rows.push(card(shop.img, shop.name, '已送达', '', first, (S.orderTotal || 0).toFixed(2), '今天 00:16', [['再来一单'], ['评价', 'y']], ''));
+  }
+  rows.push(card('food_malatang', '老街麻辣烫', '已完成', 'g', '招牌麻辣烫 x1', '25.00', '12-01 23:48', [['再来一单'], ['已评价']], ''));
+  return `<div class="fx-hdr">订单</div><div class="fx-otabs"><b>全部</b><span>待评价</span><span>退款/售后</span></div>
+  <div class="scroll fx-page" id="fxorders">${rows.join('')}<div class="fx-end">— 仅显示近 3 个月的订单 —</div></div>${foodTabs('orders')}`;
 }
 function foodChat() {
-  const delivered = S.order && S.order.ch === 1 && S.order.status >= 5;
-  const sub = S.chatTyping ? '<small class="typing">对方正在输入…</small>' : `<small>${delivered ? '订单已送达' : '配送中'}</small>`;
-  const msgs = S.chat.map(m => m.k
-    ? `<div class="msg r k" data-act="playKnock" data-arg="${m.k}">▶ ${esc(m.text)}</div>`
-    : `<div class="msg ${m.from}">${esc(m.text)}</div>`).join('');
-  const ch = S.chatChoices
-    ? S.chatChoices.map((c, i) => `<button data-act="chatChoice" data-arg="${i}">${esc(c)}</button>`).join('')
-    : `<span class="ph">${S.chatTyping ? '……' : '（等待骑手消息）'}</span>`;
-  return `<div class="chat-h"><span class="back" data-act="go" data-arg="food/order">‹</span><img src="${IMG('avatar')}"><div><b>陈默 · 骑手</b>${sub}</div></div>
-  <div class="scroll" id="chatscroll"><div class="msgs">${msgs || '<div class="msg s">暂无消息</div>'}</div></div><div class="choices">${ch}</div>`;
+  const o = S.order, delivered = o && o.ch === 1 && o.status >= 5;
+  const sub = S.chatTyping ? '对方正在输入…' : (delivered ? '订单已送达' : '骑手 · 饱饱专送');
+  const msgs = S.chat.map(m => {
+    if (m.from === 's') return `<div class="fx-msys">${esc(m.text)}</div>`;
+    if (m.from === 'm') return `<div class="fx-mrow me"><div class="fx-bub">${esc(m.text)}</div></div>`;
+    const body = m.k ? `<div class="fx-bub voice" data-act="playKnock" data-arg="${m.k}">${svgI(ICP.wave, 20)}<span>4″</span><em>点击收听敲门声</em></div>` : `<div class="fx-bub">${esc(m.text)}</div>`;
+    return `<div class="fx-mrow"><img src="${IMG('avatar')}">${body}</div>`;
+  }).join('');
+  const stripTxt = !o ? '' : o.ch === 1 ? (o.status >= 5 ? '订单已送达' : '预计 00:41 送达') : o.ch === 2 ? '已超时 1096 天' : '待签收 · 请在天亮前签收';
+  const strip = o ? `<div class="fx-cstrip" data-act="go" data-arg="food/order"><img src="${IMG(o.ch === 1 ? (SHOPS[S.shopId] || SHOPS.mlt).img : 'food_congee')}"><div><b>${esc(o.shop)}</b><small class="${o.ch > 1 ? 'red' : ''}">${stripTxt}</small></div><span>查看订单 ›</span></div>` : '';
+  const quick = S.chatChoices ? `<div class="fx-quick">${S.chatChoices.map((c, i) => `<button data-act="chatChoice" data-arg="${i}">${esc(c)}</button>`).join('')}</div>` : '';
+  return `<div class="fx-chdr"><span class="back" data-act="go" data-arg="food/order">‹</span><div><b>陈默</b><small class="${S.chatTyping ? 'typing' : ''}">${sub}</small></div><i class="fx-cphone" data-act="riderCall">${svgI(ICP.phone)}</i></div>${strip}
+  <div class="scroll fx-msgs" id="chatscroll">${msgs || '<div class="fx-msys">暂无消息</div>'}</div>
+  ${quick}<div class="fx-input"><span>${S.chatChoices ? '点击上方快捷回复' : '请输入消息…'}</span><b>发送</b></div>`;
+}
+function iosAlert(title, msg, btns, allowIdx) {
+  return new Promise(res => {
+    const m = $('#modal');
+    m.className = 'on ios';
+    m.innerHTML = `<div class="ios-a"><h4>${title}</h4><p>${msg}</p><div class="ios-b ${btns.length > 2 ? 'v' : ''}">${btns.map((b, i) => `<button data-i="${i}" ${i === allowIdx ? 'data-allow' : ''}>${b}</button>`).join('')}</div></div>`;
+    m.querySelectorAll('.ios-b button').forEach(b => { b.onclick = e => { e.stopPropagation(); A.init(); A.tap(); closeModal(); res(+b.dataset.i); }; });
+  });
 }
 
 /* 猫眼 */
@@ -641,13 +842,15 @@ VIEWS.sign = () => {
   <div class="sg-q"><div class="qn">签收核对 · ${q.i + 1} / ${q.list.length}　|　“你还记得我吗？”</div><h3>${esc(cur.q)}</h3></div>
   <div class="sg-opts">${cur.opts.map((o, i) => `<div class="op"><button class="a" data-act="answer" data-arg="${i}">${esc(o)}</button>${cur.knocks ? `<button class="pl" data-act="playKnock" data-arg="${cur.knocks[i]}">▶</button>` : ''}</div>`).join('')}</div>`;
 };
-VIEWS.rate = () => `<div class="app-h">订单已送达</div><div class="scroll">
-  <div class="ost"><div class="big" style="color:#35c26b">已送达 ✓</div><div class="sub">订单 #1404 · 阿婆夜粥 · 白粥 ×1<br>配送用时：1096 天 2 小时 27 分</div></div>
-  <div class="card rider"><img src="${IMG('avatar')}"><div class="ri"><b>陈默</b><span class="wid">工号 ${S.workId}</span><span>本单已完成 · 骑手已离开</span></div></div>
-  <div class="sec" style="text-align:center">给骑手打个分吧</div>
-  <div class="stars">${[1, 2, 3, 4, 5].map(n => `<span class="${n <= S.rateStars ? 'on' : ''}" data-act="star" data-arg="${n}">★</span>`).join('')}</div>
-  <div class="rate-t">${S.rateStars ? '骑手很好。他叫陈默。' : '<span style="color:#555">点亮星星后自动填写</span>'}</div>
-  </div><button class="paybtn" data-act="submitRate" style="${S.rateStars ? '' : 'opacity:.4'}">提交评价</button>`;
+VIEWS.rate = () => `<div class="fx-hdr">订单已送达</div><div class="scroll fx-page" id="fxrate">
+  <div class="fx-card fx-done"><div class="ok">✓</div><h2>订单已送达</h2><p>阿婆夜粥 · 白粥 ×1<br>配送用时 1096 天 2 小时 27 分</p></div>
+  <div class="fx-card fx-rate"><div class="fx-rc"><img src="${IMG('avatar')}"><div class="fx-ri"><b>陈默<em>饱饱专送</em></b><span>工号 <i class="mono">${S.workId}</i></span><small>本单已完成 · 骑手已离开</small></div></div>
+    <p class="q">骑手送餐服务满意吗？</p>
+    <div class="stars">${[1, 2, 3, 4, 5].map(n => `<span class="${n <= S.rateStars ? 'on' : ''}" data-act="star" data-arg="${n}">★</span>`).join('')}</div>
+    <div class="rate-t">${S.rateStars ? '骑手很好。他叫陈默。' : '<span style="color:#aaa">点亮星星后自动填写</span>'}</div>
+    <div class="fx-chips">${['准时送达', '态度很好', '穿着整洁', '餐品完好', '三短一长'].map(t => `<span class="chip ${S.rateStars ? 'on' : ''}">${t}</span>`).join('')}</div></div>
+  <div style="height:16px"></div></div>
+  <div class="fx-paybar single"><button data-act="submitRate" class="${S.rateStars ? '' : 'no'}">提交评价</button></div>`;
 
 /* ---------- 7. 交互 ---------- */
 const ACT = {
@@ -663,6 +866,7 @@ const ACT = {
   toast(m) { toast(m); },
   lockNotif(i) {
     const n = S.lockNotifs[+i]; if (!n) return;
+    if (n.app === 'sys') return go('home');
     if (n.app === 'sms') go('sms', n.thread ? 't' : undefined, n.thread);
     else if (n.app === 'food') go(S.order ? 'food/order' : 'food');
     else go(n.app);
@@ -680,15 +884,37 @@ const ACT = {
   sub(id) { if (!S.cart[id]) return; S.cart[id]--; if (!S.cart[id]) delete S.cart[id]; render(); },
   checkout() { if (!cartSum().n) return toast('先选点吃的吧'); if (S.ch !== 'intro') return; go('food', 'checkout'); },
   memo(n) { S.note = n; render(); },
+  cat(i) {
+    const box = $('#fxitems'), h = $('#fxc' + i);
+    if (box && h) box.scrollTop = h.offsetTop - 2;
+    document.querySelectorAll('.fx-side div').forEach((d, k) => d.classList.toggle('on', k === +i));
+  },
+  urge() { toast(S.order && S.order.ch > 1 ? '该订单已超时 1096 天，无法催单' : '已提醒骑手尽快送达'); },
+  riderCall() {
+    if (S.order && S.order.ch > 1) { A.staticN(1.2, 0.08); toast('您拨打的号码是空号'); }
+    else toast('骑手正在骑行中，建议发消息联系');
+  },
   async pay() {
-    const { list } = cartSum();
-    if (!list.length || S.ch !== 'intro' || S.flags.paying) return;
+    if (S.ch !== 'intro' || S.flags.paying) return;
+    const t = ckTotals(); if (!t.list.length) return;
     S.flags.paying = true;
-    modal('', '<div style="text-align:center;padding:16px 0;font-size:16px">⏳ 支付中…</div>', '');
+    const m = $('#modal'); m.className = 'on sheet';
+    m.innerHTML = `<div class="fx-paysheet"><div class="fx-ps-h"><span class="x" id="paycancel">✕</span>饱饱支付</div>
+      <div class="fx-ps-amt"><small>¥</small>${t.total.toFixed(2)}</div><div class="fx-ps-shop">${SHOPS[S.shopId].name}</div>
+      <div class="fx-ps-row"><span>付款方式</span><b>零钱（剩余 ¥86.20）›</b></div>
+      <div class="fx-ps-row"><span>优惠</span><b class="${t.cp ? 'red' : 'g'}">${t.cp ? '夜宵神券 -¥14.04' : '暂无可用'}</b></div>
+      <button id="paysure">确认支付</button></div>`;
+    const ok = await new Promise(res => {
+      $('#paysure').onclick = e => { e.stopPropagation(); A.tap(); res(true); };
+      $('#paycancel').onclick = e => { e.stopPropagation(); res(false); };
+    });
+    if (!ok) { closeModal(); S.flags.paying = false; return; }
+    $('.fx-paysheet').innerHTML = '<div class="fx-ps-wait"><i class="spin2"></i>支付中…</div>';
     await delay(1100); A.chime();
-    $('#modal .mb').innerHTML = '<div style="text-align:center;padding:16px 0;font-size:18px;color:#35c26b">✓ 支付成功</div>';
+    $('.fx-paysheet').innerHTML = '<div class="fx-ps-wait ok"><i>✓</i>支付成功</div>';
     await delay(900); closeModal();
-    S.order1 = list.map(i => ({ name: i.name, qty: i.qty, price: i.price }));
+    S.order1 = t.list.map(i => ({ id: i.id, name: i.name, qty: i.qty, price: i.price }));
+    S.orderTotal = t.total;
     emit('ordered');
   },
   chatChoice(i) { if (S.chatChoices) emit('chatChoice', +i); },
@@ -1019,7 +1245,8 @@ CH.intro = async () => {
   console.log('%c青禾公寓 1404', 'color:#ff8a00;font-size:16px');
   console.log(`%c如果你在看这里——他的工号是 ${S.workId}。别告诉它。`, 'color:#888');
   S.clock = 13; S.battery = 33; S.objective = '点一份夜宵，然后早点睡';
-  S.lockNotifs = []; S.view = { app: 'lock' }; render();
+  S.lockNotifs = [{ app: 'sys', title: '温馨提示', text: '本游戏含突然惊吓、尖叫音效与闪烁画面，建议戴上耳机。可在【设置】中减弱闪烁。', time: '现在' }];
+  S.view = { app: 'lock' }; render();
   A.tension(0.05);
   await sleep(1500);
   pushLock({ app: 'sms', thread: 'wuye', title: '青禾物业', text: '【青禾物业】今晚0:00-6:00楼道监控维护，期间猫眼录像可能异常，敬请谅解。', time: '23:58' });
@@ -1029,6 +1256,12 @@ CH.intro = async () => {
   pushLock({ app: 'food', title: '饱饱外卖', text: '深夜饿了吗？¥14.04 夜宵券将在 00:30 过期，点一份热乎的吧～', time: '00:12' });
   await waitView(() => S.view.app !== 'lock', 'unlock');
   setObj('打开【饱饱外卖】，点一份夜宵');
+  await waitView(() => S.view.app === 'food', 'foodOpen');
+  await sleep(600);
+  const loc = await iosAlert('允许“饱饱外卖”使用你的位置？', '用于推荐附近仍在营业的商家，并帮助骑手准确找到你。', ['允许一次', '使用 App 期间允许', '不允许'], 1);
+  REAL.allowed = loc !== 2;
+  probeReal().catch(() => {});
+  if (loc === 2) toast('已为你定位到收货地址：青禾公寓');
   await waitEv('ordered');
   startChapter('c1');
 };
@@ -1036,7 +1269,7 @@ CH.intro = async () => {
 CH.c1 = async retry => {
   if (retry) { S.codes[1] = code4(); S.workId = code4(); }
   S.chat = []; S.chatChoices = null; S.chatTyping = false; S.badges.food = 0;
-  S.order = { ch: 1, no: '202612080016' + '1404', mode: 'normal', status: 0, shop: SHOPS[S.shopId].name, items: S.order1, note: S.note, time: '2026-12-08 00:16' };
+  S.order = { ch: 1, no: '202612080016' + '1404', mode: 'normal', status: 0, shop: SHOPS[S.shopId].name, items: S.order1, note: S.note, time: '2026-12-08 00:16', total: S.orderTotal || 0 };
   S.clock = 16; S.battery = 31; S.objective = '等外卖送到（可以和骑手聊几句）';
   A.tension(0.1);
   if (retry) await card('第 一 单', '00:16 · 再来一次');
@@ -1045,6 +1278,12 @@ CH.c1 = async retry => {
   if (!S.flags.safeTip) {
     S.flags.safeTip = true;
     await modal('🛡 饱饱安心送 · 深夜防冒充', '凌晨订单已开启防冒充核验。<br>骑手到门口时，请在【猫眼】App 里向他<b>提问</b>，核对：<br>· 骑手<b>姓名</b>、<b>工号</b><br>· 订单<b>核验码</b>、你点的<b>餐品</b><br>全部一致再开门。<br><br><span style="color:#888">深夜网络不稳定，订单信息可能随时无法查看，<b style="color:#ff8c80">请提前记住</b>。</span>', '记住了');
+  }
+  if (!S.flags.notifAsk) {
+    S.flags.notifAsk = true;
+    await sleep(800);
+    const nr = await iosAlert('“饱饱外卖”想给你发送通知', '通知可能包括提醒、声音和图标标记。开启后可及时收到骑手的配送状态。', ['不允许', '允许'], 1);
+    if (nr === 1) askNotify();
   }
   await sleep(4000); setOrder({ status: 1 });
   await sleep(4000); setOrder({ status: 2 });
@@ -1252,7 +1491,7 @@ CH.c3 = async retry => {
   await say('这次的核验码，别告诉它。');
   if (!S.flags.floodDone) {
     await sleep(2500);
-    setOrder({ addr: newAddr() });
+    setOrder({ addr: newAddr(), mode: 'moved', t3: 0.05 });
     notify({ app: 'food', title: '饱饱外卖', text: `订单 #1404 收货地址已更新：${newAddr()}`, go: 'food/order' });
     refreshIf('food');
     await sleep(3000);
@@ -1265,7 +1504,7 @@ CH.c3 = async retry => {
     refreshIf('cam');
     await say('别管那些窗口。关不掉的。');
     await say('它想让你慌，想让你分心。只要你不开门，它就进不来。');
-  } else if (!S.order.addr) S.order.addr = newAddr();
+  } else if (!S.order.addr) Object.assign(S.order, { addr: newAddr(), mode: 'moved', t3: 0.05 });
   setObj('天亮前，只给真正的陈默开门');
   A.tension(0.6);
   const seq = ['c3smile', 'c3mirror', 'c3noface', 'c3real'];
@@ -1653,6 +1892,7 @@ setInterval(() => {
   const ts = $('#camts'); if (ts) ts.textContent = camTS();
   const tb = $('#tbar'); if (tb && S.cam.deadline) tb.style.width = Math.max(0, (S.cam.deadline - Date.now()) / S.cam.deadlineLen) * 100 + '%';
   const fb = $('#fbar'); if (fb && S.order && S.order.flashEnd) fb.style.width = Math.max(0, (S.order.flashEnd - Date.now()) / S.order.flashLen) * 100 + '%';
+  mapTick();
 }, 200);
 setInterval(() => {
   if (['title', 'end'].includes(S.ch) || S.lock) return;
@@ -1666,18 +1906,12 @@ document.addEventListener('visibilitychange', () => {
 initData();
 updateStatus();
 const DEBUG = new URLSearchParams(location.search).get('ch');
-$('#btn-start').onclick = () => {
-  A.init(); preload();
-  S.calm = $('#opt-calm').checked;
-  REAL.allowed = $('#opt-ip').checked;
-  probeReal().catch(() => {});
-  if ($('#opt-notify').checked) askNotify();
-  S.stats.start = Date.now();
-  $('#title').classList.add('hide');
-  if (DEBUG && CH[DEBUG]) {
-    S.shopId = 'mlt'; S.order1 = [{ name: '招牌麻辣烫', qty: 1, price: 22 }, { name: '红糖冰粉', qty: 1, price: 8 }];
-    S.workId = code4(); S.codes = { 1: code4(), 2: code4(), 3: code4() };
-    S.flags.safeTip = true;
-    startChapter(DEBUG);
-  } else startChapter('intro');
-};
+preload();
+S.stats.start = Date.now();
+if (DEBUG && CH[DEBUG]) {
+  S.shopId = 'mlt'; S.order1 = [{ id: 'm1', name: '招牌麻辣烫', qty: 1, price: 22 }, { id: 'm4', name: '红糖冰粉', qty: 1, price: 8 }]; S.orderTotal = 19.96;
+  S.workId = code4(); S.codes = { 1: code4(), 2: code4(), 3: code4() };
+  S.flags.safeTip = true; S.flags.notifAsk = true;
+  REAL.allowed = true; probeReal().catch(() => {});
+  startChapter(DEBUG);
+} else startChapter('intro');
