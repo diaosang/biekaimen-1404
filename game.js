@@ -308,7 +308,7 @@ function initData() {
     wang: { name: '房东 王姐', av: '王', unread: 1, msgs: [
       { t: '11月20日 14:02', from: 'r', text: '小林，钥匙放你门口地垫下面了。猫眼App记得装，楼道灯不太好。' },
       { from: 'r', text: '有事打我电话。' },
-      { t: '今天 00:05', from: 'r', text: '1404的，最近半夜有人冒充外卖员敲门。物业的《深夜收餐守则》我拍给你了，在便签里。' },
+      { t: '今天 00:05', from: 'r', text: '1404的，最近半夜有人冒充外卖员敲门。物业的《深夜收餐守则》我拍给你了，在备忘录里。' },
     ] },
     wuye: { name: '青禾物业', av: '物', unread: 1, msgs: [{ t: '昨天 23:58', from: 'r', text: '【青禾物业】今晚0:00-6:00楼道监控维护，期间猫眼录像可能异常，敬请谅解。' }] },
     mom: { name: '妈', av: '妈', unread: 0, msgs: [{ t: '12月6日 21:30', from: 'r', text: '降温了，记得穿秋裤。' }, { from: 'r', text: '别老点外卖，不干净。' }, { from: 'm', text: '知道啦' }] },
@@ -366,8 +366,9 @@ function render() {
 function refreshIf(app) { if (S.view.app === app) render(); }
 function after() {
   const v = S.view;
-  $('#statusbar').classList.toggle('dk', (v.app === 'food' && v.page !== 'shop') || v.app === 'rate' || v.app === 'sms');
-  $('#homebar').classList.toggle('dk', v.app === 'food' || v.app === 'rate' || v.app === 'sms');
+  const light = ['rate', 'sms', 'notes', 'phone', 'settings', 'browser'].includes(v.app) || (v.app === 'album' && v.page !== 'p');
+  $('#statusbar').classList.toggle('dk', light || (v.app === 'food' && v.page !== 'shop'));
+  $('#homebar').classList.toggle('dk', light || v.app === 'food');
   if (v.app === 'food') emit('foodOpen');
   const so = document.getElementById('fxorder');
   if (so) { const vw = so.closest('.view'), f = () => vw.classList.toggle('scrolled', so.scrollTop > 220); so.addEventListener('scroll', f, { passive: true }); f(); }
@@ -378,7 +379,7 @@ function after() {
     S.cam.fresh = false; startNoise(); bindHold(); emit('camOpen');
     if (S.cam.v && !S.flags.camTip) {
       S.flags.camTip = true;
-      modal('👁 猫眼使用说明', '门外有人时：<br>· 点下面的问题向门外的人<b>提问</b>，核对答案<br>· 可以<b>回放敲门声</b><br>· 全部对得上，<b>按住「开门」</b>约 1 秒开门<br>· 有任何不对，就点<b>「不开门」</b><br><br><span style="color:#888">开错门的后果，你不会想知道。</span>', '明白');
+      modal('👁 猫眼使用说明', '门外有人时，你可以：<br>· 点问题向门外的人<b>提问</b>（每单要问的不一样）<br>· <b>🪪 看工牌</b>：比对照片、姓名、编号、有效期<br>· <b>🔦 补光</b>：每位访客只能用一次，灯亮时看清门外的“全部”<br>· <b>🔍 放大</b>：检查脸、脖子、手里的袋子<br>· <b>🔊 敲门声</b>：每位骑手敲门方式不同<br>全部对得上，<b>按住「开门」</b>约 1 秒；有任何不对，就点<b>「不开门」</b>。<br><br><span style="color:#888">开错门的后果，你不会想知道。</span>', '明白');
     }
   }
   if (v.app === 'food' && v.page === 'order' && S.order && S.order.mode === 'pending') emit('orderViewed');
@@ -388,7 +389,7 @@ function after() {
 
 let bannerT = 0;
 function notifHTML(n, attrs = '') {
-  const ic = { food: '饱', sms: '💬', cam: '👁️', album: '🌄', notes: '📝', phone: '📞', sys: '⚠️' }[n.app] || '🔔';
+  const ic = n.app === 'sys' ? '⚠️' : (n.app === 'food' || GLYPH[n.app]) ? appGlyph(n.app) : '🔔';
   return `<div class="ln" ${attrs}><div class="ic ${n.app}">${ic}</div><div class="tx"><div class="t1">${esc(n.title)}<span>${esc(n.time || '现在')}</span></div><div class="t2">${esc(n.text)}</div></div></div>`;
 }
 function notify(n) {
@@ -461,26 +462,104 @@ function bindHold() {
 function doorDecide(r) { if (!S.cam.waiting) return; S.cam.waiting = false; emit('door', r); refreshIf('cam'); }
 
 /* ---------- 6. 视图 ---------- */
+/* ---------- iOS 系统 App：桌面 / 锁屏 / 照片 / 备忘录 / Safari / 电话 / 设置 ---------- */
+const GLYPH = {
+  sms: '<path d="M12 4C6.5 4 2.5 7.6 2.5 12c0 2.5 1.3 4.7 3.4 6.1-.2 1.3-.9 2.5-1.9 3.4 2-.1 3.8-.8 5.1-1.9.9.2 1.9.4 2.9.4 5.5 0 9.5-3.6 9.5-8S17.5 4 12 4z" fill="#fff"/>',
+  phone: '<path d="M6.6 3.5c.6-.3 1.3-.1 1.7.5l1.8 3c.4.6.2 1.4-.3 1.8l-1.3 1c.9 2 2.6 3.7 4.6 4.6l1-1.3c.4-.6 1.2-.7 1.8-.3l3 1.8c.6.4.8 1.1.5 1.7l-.9 1.8c-.5 1-1.6 1.6-2.7 1.4C9.6 18.6 5.4 14.4 4.7 8.7c-.1-1.1.4-2.2 1.4-2.7z" fill="#fff"/>',
+  cam: '<circle cx="12" cy="12" r="8.2" fill="#1c1f26" stroke="#5b6170" stroke-width="1.6"/><circle cx="12" cy="12" r="4.6" fill="#0d3b5e"/><circle cx="12" cy="12" r="2.2" fill="#050b12"/><circle cx="10.4" cy="10.3" r="1.1" fill="#9fd2ff"/><circle cx="18.2" cy="5.6" r="1.2" fill="#ff3b30"/>',
+  album: '<g transform="translate(12 12)">' + ['#ff9500', '#ffcc00', '#34c759', '#5ac8fa', '#007aff', '#af52de', '#ff2d55', '#ff3b30'].map((c, i) => `<ellipse rx="3" ry="6" cy="-5" fill="${c}" opacity=".85" transform="rotate(${i * 45})"/>`).join('') + '</g>',
+  browser: '<circle cx="12" cy="12" r="9.3" fill="#fff"/><circle cx="12" cy="12" r="8.4" fill="none" stroke="#c7d8ee" stroke-width=".5" stroke-dasharray="1 1.6"/><path d="m12 12 4.6-4.6-6.2 3.1z" fill="#ff3b30"/><path d="m12 12-4.6 4.6 6.2-3.1z" fill="#9aa4b1"/>',
+  notes: '<rect x="3" y="3" width="18" height="6.2" fill="#ffcc00"/><rect x="3" y="9.2" width="18" height="11.8" fill="#fff"/><path d="M5.5 12.6h13M5.5 15.6h13M5.5 18.6h9" stroke="#d6d6d6" stroke-width=".9"/>',
+  settings: '<g fill="#d8dbe0"><circle cx="12" cy="12" r="6.4"/>' + Array.from({ length: 10 }, (_, i) => `<rect x="10.9" y="2.6" width="2.2" height="4" rx=".6" transform="rotate(${i * 36} 12 12)"/>`).join('') + '</g><circle cx="12" cy="12" r="4.3" fill="#8d939b"/><circle cx="12" cy="12" r="2.3" fill="#d8dbe0"/>',
+};
 const APPS = [
-  { id: 'food', name: '饱饱外卖', ic: '饱' }, { id: 'sms', name: '信息', ic: '💬' }, { id: 'cam', name: '猫眼', ic: '👁️' },
-  { id: 'album', name: '相册', ic: '🌄' }, { id: 'browser', name: '浏览器', ic: '🌐' }, { id: 'notes', name: '便签', ic: '📝' },
+  { id: 'food', name: '饱饱外卖' }, { id: 'sms', name: '信息' }, { id: 'cam', name: '猫眼' }, { id: 'album', name: '照片' },
+  { id: 'browser', name: 'Safari' }, { id: 'notes', name: '备忘录' },
 ];
-const DOCK = [{ id: 'phone', name: '电话', ic: '📞' }, { id: 'settings', name: '设置', ic: '⚙️' }];
-const appIcon = a => `<div class="app" data-act="open" data-arg="${a.id}"><div class="ic ${a.id}">${a.ic}${S.badges[a.id] ? `<i class="badge">${S.badges[a.id]}</i>` : ''}</div><span>${a.name}</span></div>`;
+const DOCK = [{ id: 'phone', name: '电话' }, { id: 'sms', name: '信息' }, { id: 'browser', name: 'Safari' }, { id: 'settings', name: '设置' }];
+const appGlyph = id => (id === 'food' ? '饱' : `<svg viewBox="0 0 24 24" width="${id === 'notes' ? 60 : 36}" height="${id === 'notes' ? 60 : 36}">${GLYPH[id]}</svg>`);
+const appIcon = (a, dock) => `<div class="app" data-act="open" data-arg="${a.id}"><div class="ic ${a.id}">${appGlyph(a.id)}${S.badges[a.id] ? `<i class="badge">${S.badges[a.id]}</i>` : ''}</div>${dock ? '' : `<span>${a.name}</span>`}</div>`;
 const backH = (title, to = 'home', rt = '') => `<div class="app-h"><span class="back" data-act="${to === 'home' ? 'home' : 'go'}" data-arg="${to}">‹</span>${title}${rt ? `<span class="rt">${rt}</span>` : ''}</div>`;
+const iosNav = (to, label, right = '') => `<div class="ios-nav"><span class="ios-nb" data-act="${to === 'home' ? 'home' : 'go'}" data-arg="${to}">‹ ${label}</span><span class="ios-nr">${right}</span></div>`;
+const chev = '<i class="chev">›</i>';
 
 const VIEWS = {};
 VIEWS.lock = () => {
   const [h, m] = clockHM();
-  return `<div class="lock-c"><div class="lock-d">12月8日 星期二</div><div class="lock-t">${h}:${m}</div></div>
+  return `<div class="lock-c"><div class="lock-lk">${svgI('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 18)}</div><div class="lock-d">12月8日 星期二</div><div class="lock-t">${h}:${m}</div></div>
   <div class="lock-n">${S.lockNotifs.map((n, i) => notifHTML(n, `data-act="lockNotif" data-arg="${i}"`)).join('')}</div>
-  <div class="lock-u">点击屏幕解锁</div>`;
+  <div class="lock-fl"><i>${svgI('<path d="M9 3h6l-1 5h-4z"/><rect x="9" y="8" width="6" height="13" rx="1.5"/>', 22)}</i><i>${svgI('<rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="12" cy="13.5" r="3.6"/><path d="M8.5 7 10 4.5h4L15.5 7"/>', 22)}</i></div>
+  <div class="lock-u">轻点屏幕解锁</div>`;
 };
-VIEWS.boot = () => `<div class="boot" style="flex:1"><div class="spin"></div>正在重启……</div>`;
+VIEWS.boot = () => `<div class="boot" style="flex:1"><svg viewBox="0 0 24 24" width="64" height="64"><path fill="#fff" d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-.9-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.6 2.8-1.4z"/></svg><div class="bootbar"><i></i></div></div>`;
 VIEWS.home = () => `
-  <div class="widget"><div class="w-h">📌 待办</div><div class="w-b">${esc(S.objective || '早点睡')}</div></div>
-  <div class="grid">${APPS.map(appIcon).join('')}</div>
-  <div class="dock" style="grid-template-columns:repeat(2,1fr)">${DOCK.map(appIcon).join('')}</div>`;
+  <div class="widget"><div class="w-h">${svgI('<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>', 14)}提醒事项</div><div class="w-b">${esc(S.objective || '早点睡')}</div></div>
+  <div class="grid">${APPS.map(a => appIcon(a)).join('')}</div>
+  <div class="pgdots"><i class="on"></i><i></i></div>
+  <div class="dock">${DOCK.map(a => appIcon(a, true)).join('')}</div>`;
+
+/* 照片 */
+VIEWS.album = (page, arg) => {
+  if (page === 'p') {
+    const p = S.album.find(x => x.id === arg); if (!p) return VIEWS.album();
+    p.isNew = false;
+    const body = p.broken ? `<div class="broken">无法载入照片<br><small>IMG_1404.HEIC</small></div>` : `<img src="${IMG(p.img)}" class="${p.dark ? 'dk' : ''}">`;
+    const cap = p.broken ? '拍摄于 01:52 · 本机前置摄像头（当时屏幕是关着的）' : p.label;
+    return `<div class="ph-top"><span class="ios-nb" data-act="go" data-arg="album">‹ 图库</span><div><b>${esc(p.time)}</b><small>${p.broken ? '01:52' : ''}</small></div><span class="ios-nr">编辑</span></div>
+    <div class="pv">${body}</div><div class="ph-cap">${esc(cap)}</div>
+    <div class="ph-bar">${svgI('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>', 22)}${svgI('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 22)}${svgI('<circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/>', 22)}${svgI('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', 22)}</div>`;
+  }
+  return `<div class="ph-head"><b>图库</b><span>${S.album.length} 张照片</span></div>
+  <div class="scroll"><div class="agrid">${S.album.slice().reverse().map(p => `<div class="${p.dark && !p.broken ? 'dark' : ''} ${p.isNew ? 'newp' : ''}" style="background-image:url(${IMG(p.broken ? 'corridor_empty' : p.img)})" data-act="go" data-arg="album/p/${p.id}"></div>`).join('')}</div>
+  <div class="ph-foot">${S.album.length} 张照片<br><small>上次同步：12月8日 00:13</small></div></div>
+  <div class="ph-tabs"><b>图库</b><span>为你推荐</span><span>相簿</span><span>搜索</span></div>`;
+};
+/* Safari */
+VIEWS.browser = page => {
+  const a = NEWS[page];
+  if (a) {
+    return `<div class="scroll sf-page" id="sfart"><div class="art"><h1>${a.title}</h1><div class="src">${a.src}</div>
+    ${a.img ? `<figure><img src="${IMG(a.img)}" style="width:100%"><figcaption>${a.cap}</figcaption></figure>` : ''}${a.body.map(p => `<p>${p}</p>`).join('')}
+    ${a.cm ? `<div class="cm"><div class="cmh">网友评论 ${a.cm.length}</div>${a.cm.map(c => `<div><b>${c[0]}</b>${c[1]}</div>`).join('')}</div>` : ''}</div></div>
+    <div class="sf-bot"><div class="sf-url">${svgI('<rect x="6" y="11" width="12" height="9" rx="1.5"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>', 13)} news.qinghe.local</div>
+      <div class="sf-tb"><span data-act="go" data-arg="browser">‹</span><span class="g">›</span>${svgI('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>', 22)}${svgI('<path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/>', 22)}${svgI('<rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>', 22)}</div></div>`;
+  }
+  const hot = [
+    ['青禾公寓外卖骑手失联三周年', 'go', 'browser/a1', '热'],
+    ['饱饱外卖上线深夜防冒充核验', 'go', 'browser/a2', '新'],
+    ['本周末强降温，注意保暖', 'toast', '无法打开网页：网络连接已中断', ''],
+    ['失眠的人凌晨都在干什么', 'toast', '无法打开网页：网络连接已中断', ''],
+    ['怎么分辨门外的人是不是真的', 'toast', '该内容已被删除', ''],
+  ];
+  return `<div class="scroll sf-page"><div class="sf-start"><h3>个人收藏</h3><div class="sf-favs">${[['青禾', '#ff9500'], ['饱饱', '#ffcc00'], ['晚报', '#ff3b30'], ['物业', '#34c759']].map(f => `<div data-act="toast" data-arg="无法打开网页：网络连接已中断"><i style="background:${f[1]}">${f[0][0]}</i>${f[0]}</div>`).join('')}</div>
+    <h3>本地热搜</h3><div class="sf-hot">${hot.map((h, i) => `<div class="sf-hr" data-act="${h[1]}" data-arg="${h[2]}"><span class="num ${i < 2 ? 't' : ''}">${i + 1}</span><b>${h[0]}</b>${h[3] ? `<em class="${h[3] === '热' ? 'r' : 'o'}">${h[3]}</em>` : ''}</div>`).join('')}</div></div></div>
+  <div class="sf-bot"><div class="sf-url">${svgI(ICP.search, 14)} 搜索或输入网站名称</div><div class="sf-tb"><span class="g">‹</span><span class="g">›</span>${svgI('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>', 22)}${svgI('<path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/>', 22)}${svgI('<rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>', 22)}</div></div>`;
+};
+/* 备忘录 */
+VIEWS.notes = (page, arg) => {
+  if (page === 'n') {
+    const n = S.notes.find(x => x.id === arg) || S.notes[0];
+    return `${iosNav('notes', '备忘录', svgI('<circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>', 22))}<div class="scroll nt-body ${n.paper ? 'paper' : ''}"><small>12月8日 ${n.time || '00:05'}</small><h2>${esc(n.title)}</h2><div class="${n.paper ? 'hand' : ''}">${esc(n.body)}</div></div>`;
+  }
+  return `${iosNav('home', '文件夹')}<div class="nt-title">备忘录</div><div class="ios-search">${svgI(ICP.search, 15)}搜索</div>
+  <div class="scroll"><div class="nt-sec">今天</div><div class="nt-list">${S.notes.map(n => `<div class="nt-row" data-act="go" data-arg="notes/n/${n.id}"><b>${esc(n.title)}</b><p><span>${n.time || '00:05'}</span>${esc(n.body.split('\n').filter(Boolean)[n.paper ? 1 : 0] || '')}</p></div>`).join('')}</div></div>
+  <div class="nt-foot"><span>${S.notes.length} 个备忘录</span>${svgI(ICP.compose, 22)}</div>`;
+};
+/* 电话 */
+VIEWS.phone = () => `<div class="pn-head"><span class="ios-nr">编辑</span><b>最近通话</b><div class="pn-seg"><i class="on">所有通话</i><i>未接来电</i></div></div>
+  <div class="scroll pn-list">${S.calls.map(c => `<div class="pn-row"><div><b class="${c.miss ? 'miss' : ''}">${esc(c.name)}</b><small>${c.type}</small></div><span>${c.t}</span><i class="info">ⓘ</i></div>`).join('')}</div>
+  <div class="pn-tabs"><span>个人收藏</span><b>最近通话</b><span>通讯录</span><span>拨号键盘</span><span>语音留言</span></div>`;
+/* 设置 */
+VIEWS.settings = () => {
+  const row = (ic, bg, label, right, act) => `<div class="st-row" ${act ? `data-act="${act}"` : ''}><i style="background:${bg}">${ic}</i><span>${label}</span>${right}</div>`;
+  const sw = on => `<em class="sw ${on ? 'on' : ''}"></em>`;
+  return `<div class="st-title">设置</div><div class="scroll st-page">
+    <div class="st-me"><img src="${IMG('title')}"><div><b>林</b><small>Apple 账户、iCloud 及更多</small></div>${chev}</div>
+    <div class="st-grp">${row('✈', '#ff9500', '飞行模式', sw(false), 'toast" data-arg="现在不行。你需要网络')}${row('📶', '#34c759', '蜂窝网络', '<small>5G</small>' + chev)}${row('🔋', '#34c759', '电池', `<small>${S.battery}%</small>` + chev)}</div>
+    <div class="st-grp">${row('🔊', '#ff2d55', '声音', sw(A.on), 'toggleSound')}${row('✨', '#007aff', '减弱闪烁与震屏', sw(S.calm), 'toggleCalm')}${row('🌙', '#5856d6', '勿扰模式', '<small>已被“1404”关闭</small>' + chev)}</div>
+    <div class="st-grp">${row('📍', '#007aff', '定位服务', `<small>${REAL.allowed ? '使用期间' : '关闭'}</small>` + chev)}${row('📱', '#8e8e93', '本机号码', '<small>尾号 1404</small>')}${row('🏠', '#8e8e93', '住址', '<small>青禾公寓 14栋 1404</small>')}</div>
+  </div>`;
+};
 
 /* 外卖（浅色黄主题，版式参考主流外卖 App：首页分类+商家流、左右分栏点菜、地图送餐页；一晚三单） */
 const svgI = (p, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -841,49 +920,6 @@ function smsThread(id) {
   <div class="ios-in"><span class="plus">+</span><span class="fld">${choice ? '<i>轻点上方的联想词回复</i>' : '短信'}<em>${svgI(ICP.mic, 19)}</em></span></div>`;
 }
 VIEWS.sms = (page, arg) => (page === 't' ? smsThread(arg) : smsList());
-/* 相册 */
-VIEWS.album = (page, arg) => {
-  if (page === 'p') {
-    const p = S.album.find(x => x.id === arg); if (!p) return backH('相册', 'album');
-    p.isNew = false;
-    const body = p.broken ? `<div class="broken">照片已损坏<br>IMG_1404.HEIC</div>` : `<img src="${IMG(p.img)}" class="${p.dark ? 'dk' : ''}">`;
-    const cap = p.broken ? '拍摄于 01:52 · 拍摄设备：本机（当时相机并未开启）' : p.label;
-    return `${backH(p.time, 'album')}<div class="pv">${body}<div class="cap">${esc(cap)}</div></div>`;
-  }
-  return `${backH('相册')}<div class="scroll"><div class="agrid">${S.album.map(p => `<div class="${p.dark && !p.broken ? 'dark' : ''} ${p.isNew ? 'newp' : ''}" style="background-image:url(${IMG(p.broken ? 'corridor_empty' : p.img)})" data-act="go" data-arg="album/p/${p.id}"></div>`).join('')}</div><div style="text-align:center;color:#555;font-size:12px;padding:20px">${S.album.length} 张照片</div></div>`;
-};
-/* 浏览器 */
-VIEWS.browser = page => {
-  const a = NEWS[page];
-  if (a) {
-    return `${backH('<span style="font-size:13px;color:#999;font-weight:400">news.qinghe.local</span>', 'browser')}<div class="scroll"><div class="art"><h1>${a.title}</h1><div class="src">${a.src}</div>
-    ${a.img ? `<figure><img src="${IMG(a.img)}" style="width:100%"><figcaption>${a.cap}</figcaption></figure>` : ''}${a.body.map(p => `<p>${p}</p>`).join('')}
-    ${a.cm ? `<div class="cm"><div style="color:#888">网友评论</div>${a.cm.map(c => `<div><b>${c[0]}</b>${c[1]}</div>`).join('')}</div>` : ''}</div></div>`;
-  }
-  const hot = [
-    ['青禾公寓外卖骑手失联三周年', 'go', 'browser/a1', '热'],
-    ['饱饱外卖上线深夜防冒充核验', 'go', 'browser/a2', ''],
-    ['本周末强降温，注意保暖', 'toast', '网页加载失败', ''],
-    ['失眠的人凌晨都在干什么', 'toast', '网页加载失败', ''],
-    ['怎么分辨门外的人是不是真的', 'toast', '该内容已被删除', ''],
-  ];
-  return `${backH('浏览器')}<div class="bsearch">🔍 搜索或输入网址</div><div class="sec">🔥 本地热搜</div>
-  <div class="scroll hot list">${hot.map((h, i) => `<div class="li" data-act="${h[1]}" data-arg="${h[2]}"><span class="num ${i < 2 ? 't' : ''}">${i + 1}</span><div class="lt"><b>${h[0]}${h[3] ? '<span style="color:#ff4a3a">热</span>' : ''}</b></div></div>`).join('')}</div>`;
-};
-/* 便签 */
-VIEWS.notes = (page, arg) => {
-  if (page === 'n') {
-    const n = S.notes.find(x => x.id === arg);
-    return `${backH(esc(n.title), 'notes')}<div class="notep ${n.paper ? 'paper hand' : ''}">${esc(n.body)}</div>`;
-  }
-  return `${backH('便签')}<div class="scroll list">${S.notes.map(n => `<div class="li" data-act="go" data-arg="notes/n/${n.id}"><div class="av" style="background:#3a3216">📝</div><div class="lt"><b>${esc(n.title)}</b><p>${esc(n.body.split('\n').filter(Boolean)[0])}</p></div></div>`).join('')}</div>`;
-};
-VIEWS.phone = () => `${backH('最近通话')}<div class="scroll list">${S.calls.map(c => `<div class="li"><div class="av">${esc(c.name[0])}</div><div class="lt"><b style="${c.miss ? 'color:#ff453a' : ''}">${esc(c.name)}<span>${c.t}</span></b><p>${c.type}</p></div></div>`).join('')}</div>`;
-VIEWS.settings = () => `${backH('设置')}<div class="scroll">
-  <div class="card"><div class="row2" data-act="toggleSound" style="cursor:pointer"><span>声音</span><span>${A.on ? '开' : '关'}</span></div>
-  <div class="row2" data-act="toggleCalm" style="cursor:pointer"><span>减弱闪烁与震屏</span><span>${S.calm ? '开' : '关'}</span></div></div>
-  <div class="card"><div class="row2"><span>本机号码</span><span>尾号 1404</span></div><div class="row2"><span>电池</span><span>${S.battery}%</span></div><div class="row2"><span>位置</span><span>青禾公寓 14栋</span></div></div></div>`;
-
 /* 签收核对 */
 VIEWS.sign = () => {
   const q = S.quiz, cur = q.list[q.i];
@@ -984,7 +1020,7 @@ const ACT = {
   submitRate() { if (S.rateStars) emit('rated'); },
   retry() { hideOverlay(); startChapter(S.ch, true); },
   restartAll() { location.reload(); },
-  toggleSound() { A.setOn(!A.on); syncSoundBtn(); render(); },
+  toggleSound() { A.init(); A.setOn(!A.on); syncSoundBtn(); render(); },
   toggleCalm() { S.calm = !S.calm; render(); },
 };
 PHONE.addEventListener('click', e => {
@@ -1410,7 +1446,7 @@ CH.intro = async () => {
   await sleep(1500);
   pushLock({ app: 'sms', thread: 'wuye', title: '青禾物业', text: '【青禾物业】今晚0:00-6:00楼道监控维护，期间猫眼录像可能异常，敬请谅解。', time: '23:58' });
   await sleep(1300);
-  pushLock({ app: 'sms', thread: 'wang', title: '房东 王姐', text: '1404的，最近半夜有人冒充外卖员敲门。物业的《深夜收餐守则》我拍给你了，在便签里。', time: '00:05' });
+  pushLock({ app: 'sms', thread: 'wang', title: '房东 王姐', text: '1404的，最近半夜有人冒充外卖员敲门。物业的《深夜收餐守则》我拍给你了，在备忘录里。', time: '00:05' });
   await sleep(1300);
   pushLock({ app: 'food', title: '饱饱外卖', text: '深夜饿了吗？¥14.04 夜宵券将在 00:30 过期，点一份热乎的吧～', time: '00:12' });
   await waitView(() => S.view.app !== 'lock', 'unlock');
@@ -1438,7 +1474,7 @@ CH.c1 = async retry => {
   await sleep(500);
   if (!S.flags.safeTip) {
     S.flags.safeTip = true;
-    await modal('🛡 饱饱安心送 · 深夜防冒充', '凌晨订单已开启防冒充核验。骑手到门口时，请用【猫眼】核对：<br>· 向门外的人<b>提问</b>（每单要问的不一样）<br>· 请他<b>出示电子工牌</b>，逐项比对<br>· 打开<b>补光灯</b>，看清门外的“全部”<br>· <b>放大</b>画面检查细节<br>全部一致，再开门。<br><br><span style="color:#888">深夜网络不稳定，订单信息可能随时无法查看，<b style="color:#ff8c80">请提前记住骑手信息和提取码</b>。便签里还有一份物业的《深夜收餐守则》。</span>', '记住了');
+    await modal('🛡 饱饱安心送 · 深夜防冒充', '凌晨订单已开启防冒充核验。骑手到门口时，请用【猫眼】核对：<br>· 向门外的人<b>提问</b>（每单要问的不一样）<br>· 请他<b>出示电子工牌</b>，逐项比对<br>· 打开<b>补光灯</b>，看清门外的“全部”<br>· <b>放大</b>画面检查细节<br>全部一致，再开门。<br><br><span style="color:#888">深夜网络不稳定，订单信息可能随时无法查看，<b style="color:#ff8c80">请提前记住骑手信息和提取码</b>。备忘录里还有一份物业的《深夜收餐守则》。</span>', '记住了');
   }
   if (!S.flags.notifAsk) {
     S.flags.notifAsk = true;
@@ -1529,6 +1565,7 @@ CH.c2 = async retry => {
       { app: 'food', title: '饱饱外卖', text: `睡不着？${SHOPS[other].name} 还在营业，凌晨下单立减 5 元`, time: '01:40' },
       { app: 'sms', thread: 'wang', title: '房东 王姐', text: '睡了没？跟你说个事，你别害怕……', time: '01:38' },
     ];
+    S.view = { app: 'boot' }; render(); await sleep(2800);
     S.view = { app: 'lock' }; render(); A.ding(); vib(100);
     await waitView(() => S.view.app !== 'lock', 'unlock');
     S.note = MEMOS2[0];
