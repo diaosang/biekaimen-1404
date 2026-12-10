@@ -13,8 +13,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const IMG = n => `img/${n}.jpg`;
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const pad = n => String(n).padStart(2, '0');
-const rev = s => [...s].reverse().join('');
-const spaced = s => [...s].join(' ');
+const rev = s => [...String(s ?? '')].reverse().join('');
+const spaced = s => [...String(s ?? '')].join(' ');
 const vib = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { /* ignore */ } };
 function code4() { let s; do { s = String(rnd(10000)).padStart(4, '0'); } while (new Set(s).size < 3 || s === rev(s)); return s; }
 function mutateCode(s) { const i = rnd(4); let d; do { d = String(rnd(10)); } while (d === s[i]); return s.slice(0, i) + d + s.slice(i + 1); }
@@ -122,6 +122,7 @@ const A = {
       even5: [[0, 1], [0.3, 1], [0.6, 1], [0.9, 1], [1.2, 1]],
       longfirst: [[0, 1.45], [0.72, 1], [0.89, 1], [1.06, 1]],
       twotwo: [[0, 1], [0.17, 1], [0.62, 1], [0.79, 1]],
+      heavy3: [[0, 1.75], [0.62, 1.75], [1.24, 1.75]],
     };
     let seq = P[p];
     if (p === 'bang') { seq = []; let t = 0; for (let i = 0; i < 9; i++) { seq.push([t, 1.3 + Math.random() * 0.6]); t += 0.09 + Math.random() * 0.12; } flashPhone(); }
@@ -138,11 +139,13 @@ const A = {
   },
   ding() { this.tone(1046, 0, 0.25, 0.1); this.tone(1568, 0.09, 0.35, 0.08); },
   err() { this.tone(622, 0, 0.16, 0.11, 'triangle'); this.tone(466, 0.13, 0.32, 0.11, 'triangle'); },
+  flashSnd() { this.tone(2400, 0, 0.05, 0.08, 'square'); this.staticN(0.18, 0.16); },
+  sting() { if (!this.ctx) return; [1396, 1480, 1568, 2093].forEach((f, i) => this.tone(f, i * 0.012, 0.55, 0.06, 'sawtooth')); this.staticN(0.35, 0.18); this.thump(0, 0.9); },
   msg() { this.tone(880, 0, 0.12, 0.07); this.tone(1318, 0.07, 0.2, 0.06); },
   send() { this.tone(660, 0, 0.08, 0.05); },
   tap() { this.tone(1800, 0, 0.02, 0.025, 'triangle'); },
   blip(voice) {
-    const base = voice === 'bad' ? 60 + Math.random() * 70 : voice === 'low' ? 105 + Math.random() * 20 : 165 + Math.random() * 45;
+    const base = voice === 'bad' ? 60 + Math.random() * 70 : voice === 'low' ? 105 + Math.random() * 20 : voice === 'hi' ? 240 + Math.random() * 60 : 165 + Math.random() * 45;
     this.tone(base, 0, 0.06, voice === 'bad' ? 0.1 : 0.05, voice === 'bad' ? 'sawtooth' : 'triangle');
   },
   staticN(d = 1, v = 0.15) {
@@ -206,17 +209,18 @@ const PHONE = $('#phone'), SCREEN = $('#screen');
 const S = {
   ch: 'title', view: { app: 'lock' }, lock: false,
   clock: 13, battery: 33, objective: '',
-  workId: '0000', codes: {}, shopId: null, cart: {}, order1: [], note: '敲门就好',
-  order: null, chat: [], chatTyping: false, chatChoices: null,
+  id: {}, orders: {}, order: null, lastOrder: null,
+  shopId: null, cart: {}, note: '敲门就好', canOrder: true, openShops: ['mlt', 'fc', 'ap'],
+  typing: null, chatChoices: null, chatThread: null,
   lockNotifs: [], badges: {}, sms: {}, smsOrder: [], album: [], notes: [], calls: [],
-  cam: { v: null, log: [], asked: {}, waiting: false, deadline: 0, deadlineLen: 1, token: 0, shake: false, busy: false, fresh: false },
+  cam: { v: null, log: [], asked: {}, waiting: false, deadline: 0, deadlineLen: 1, token: 0, shake: false, busy: false, fresh: false, zoom: false, badge: false, light: 0, zoomT: 0 },
   quiz: null, rateStars: 0, flags: {}, calm: false,
   stats: { start: 0, scares: 0, wrong: 0, quizWrong: 0 },
 };
 
 const SHOPS = {
   mlt: {
-    name: '老街麻辣烫', img: 'food_malatang', rate: '4.8', sales: '月售 2103', eta: '约 28 分钟', tags: ['深夜营业', '满20减3'],
+    name: '老街麻辣烫', img: 'food_malatang', rate: '4.8',
     items: [
       { id: 'm1', name: '招牌麻辣烫', desc: '自选荤素 · 微辣', price: 22 },
       { id: 'm2', name: '番茄锅麻辣烫', desc: '酸甜不辣', price: 24 },
@@ -226,7 +230,7 @@ const SHOPS = {
     ],
   },
   fc: {
-    name: '金脆炸鸡 · 24h', img: 'food_chicken', rate: '4.6', sales: '月售 3398', eta: '约 25 分钟', tags: ['24小时', '新客立减'],
+    name: '金脆炸鸡 · 24h', img: 'food_chicken', rate: '4.6',
     items: [
       { id: 'f1', name: '原味炸鸡半只', desc: '外脆里嫩', price: 29 },
       { id: 'f2', name: '甜辣炸鸡半只', desc: '招牌酱', price: 32 },
@@ -235,16 +239,25 @@ const SHOPS = {
       { id: 'f5', name: '冰可乐', desc: '330ml', price: 5 },
     ],
   },
-  ap: { name: '阿婆夜粥', img: 'food_congee', rate: '5.0', sales: '月售 1', eta: '营业至天亮', tags: ['仅接受预订', '#1404'] },
+  ap: { name: '阿婆夜粥', img: 'food_congee', rate: '5.0', items: [{ id: 'ap1', name: '白粥', desc: '一碗，温的', price: 0 }] },
 };
 const MEMOS = ['敲门就好', '放门口', '不要打电话', '多给点餐具'];
-const Q_LIST = [
-  { id: 'name', t: '你叫什么名字？' },
-  { id: 'work', t: '你的工号是？' },
-  { id: 'code', t: '核验码是多少？' },
-  { id: 'items', t: '我点了什么？' },
-];
-const Q_TEXT = Object.fromEntries(Q_LIST.map(q => [q.id, q.t]));
+const MEMOS2 = ['多放辣', '不要葱', '酱料分开装', '别按门铃'];
+const memoList = () => (S.ch === 'c2' ? MEMOS2 : MEMOS);
+
+/* 三位骑手：每人的外貌、敲门方式、核对信息都不一样 */
+const RIDERS = {
+  a: { key: 'a', name: '周小满', th: 'ra', av: 'a_avatar', knock: 'twotwo', knockTxt: '两下，停一下，再两下', look: '短发 · 圆框眼镜', star: '4.92', trips: 862 },
+  b: { key: 'b', name: '刘大强', th: 'rb', av: 'b_avatar', knock: 'heavy3', knockTxt: '三下，很重', look: '红围巾 · 胡茬', star: '4.88', trips: 5231 },
+  c: { key: 'c', name: '陈默', th: 'rc', av: 'avatar', knock: 'real', knockTxt: '三短一长', look: '左眉有疤', star: '4.97', trips: 3127 },
+};
+const rider = o => RIDERS[((o || S.order) || {}).rider || 'a'];
+const QSETS = {
+  1: [{ id: 'name', t: '你叫什么名字？' }, { id: 'work', t: '你的工号是？' }, { id: 'code', t: '提取码是多少？' }, { id: 'items', t: '我点了什么？' }],
+  2: [{ id: 'plate', t: '你的车牌号是？' }, { id: 'tail', t: '你手机尾号多少？' }, { id: 'code', t: '提取码是多少？' }, { id: 'note', t: '我备注写了什么？' }],
+  3: [{ id: 'name', t: '你叫什么名字？' }, { id: 'work', t: '你的工号是？' }, { id: 'code', t: '提取码是多少？' }, { id: 'where', t: '三年前那单送到哪？' }],
+};
+const qset = () => QSETS[(S.order && S.order.n) || 1];
 
 const NEWS = {
   a1: {
@@ -254,7 +267,7 @@ const NEWS = {
       '三年前的今天——2023年12月8日凌晨3点33分，23岁的饱饱外卖骑手陈默接到一笔订单：青禾公寓1404，白粥一碗，备注“放门口，别敲门”。',
       '楼道监控显示，陈默3点41分到达14楼。按照备注，他没有敲门，而是在1404门口站着等了41分钟。',
       '3点47分起，14楼的感应灯开始频繁闪烁。4点22分画面恢复时，门口只剩下一顶黄色头盔，和那碗粥。',
-      '此后，陈默再也没有出现。',
+      '此后，陈默再也没有出现。他的电子工牌，有效期停在了2023年12月8日。',
       '当晚1404的租客告诉警方，她“一整晚都听见门外有人”，但始终没有开门。',
       '陈默的母亲至今保留着儿子的手机号。她说，儿子送餐有个习惯：“敲门总是三短一长，怕吓着人家。”',
       '青禾公寓1404此后多次易主。物业表示，14楼的灯“一直不太好”。',
@@ -270,8 +283,8 @@ const NEWS = {
     title: '饱饱外卖上线“安心送”：深夜订单需当面核验',
     src: '科技快讯 · 2026-11-30',
     body: [
-      '饱饱外卖宣布，自即日起，22:00至次日06:00的订单将默认开启“安心送”服务：骑手到达后，需向顾客报出订单核验码。',
-      '平台建议用户通过智能猫眼与骑手对话，核对骑手姓名、工号、核验码与餐品信息。“任何一项对不上，都请不要开门。”',
+      '饱饱外卖宣布，自即日起，22:00至次日06:00的订单将默认开启“安心送”服务：骑手到达后，需向顾客报出订单提取码，并可应要求出示电子工牌。',
+      '平台建议用户通过智能猫眼与骑手对话，核对骑手姓名、工号、提取码与餐品信息。“任何一项对不上，都请不要开门。”',
       '对于网友关心的“为什么只在深夜开启”，平台未作回应。',
     ],
   },
@@ -280,17 +293,26 @@ const WANG2 = [
   '睡了没？', '跟你说个事，你别害怕。', '你住的那间，三年前的租客，也是半夜点外卖，点的粥。',
   '那天晚上送餐的小伙子，后来就再也没找到人。', '警察说，监控里他在你门口站了四十多分钟。', '我不该瞒你的。', '总之你千万别开门。等天亮就好了。',
 ];
+const RULES = `（物业贴在电梯里的，王姐拍给你的）
+
+一、骑手到门口会报出提取码。报不出、报错的，不是骑手。
+二、可以请骑手出示电子工牌：照片、姓名、编号，逐项核对。
+三、猫眼补光灯每位访客只能用一次。灯亮时，看清门外的“全部”。
+四、只有影子、没有人的，不要回应。
+五、已经送达的骑手，不会再回来敲门。
+六、门外的人重复你说的话时，不要再和它说话。
+七、天亮之前，任何一项对不上，都不要开门。`;
 
 function initData() {
   S.sms = {
-    wang: { name: '房东 王姐', av: '👩', unread: 1, msgs: [
-      { t: '11月20日 14:02', text: '小林，钥匙放你门口地垫下面了。猫眼App记得装，楼道灯不太好。' },
-      { t: '11月20日 14:03', text: '有事打我电话。' },
-      { t: '今天 00:05', text: '1404的，最近半夜有人冒充外卖员敲门，你一个人住，别乱开门啊' },
+    wang: { name: '房东 王姐', av: '王', unread: 1, msgs: [
+      { t: '11月20日 14:02', from: 'r', text: '小林，钥匙放你门口地垫下面了。猫眼App记得装，楼道灯不太好。' },
+      { from: 'r', text: '有事打我电话。' },
+      { t: '今天 00:05', from: 'r', text: '1404的，最近半夜有人冒充外卖员敲门。物业的《深夜收餐守则》我拍给你了，在便签里。' },
     ] },
-    wuye: { name: '青禾物业', av: '🏢', unread: 1, msgs: [{ t: '昨天 23:58', text: '【青禾物业】今晚0:00-6:00楼道监控维护，期间猫眼录像可能异常，敬请谅解。' }] },
-    mom: { name: '妈', av: '👵', unread: 0, msgs: [{ t: '12月6日 21:30', text: '降温了，记得穿秋裤。' }, { t: '12月6日 21:31', text: '别老点外卖，不干净。' }] },
-    unknown: { name: '未知号码', av: '？', unread: 0, msgs: [] },
+    wuye: { name: '青禾物业', av: '物', unread: 1, msgs: [{ t: '昨天 23:58', from: 'r', text: '【青禾物业】今晚0:00-6:00楼道监控维护，期间猫眼录像可能异常，敬请谅解。' }] },
+    mom: { name: '妈', av: '妈', unread: 0, msgs: [{ t: '12月6日 21:30', from: 'r', text: '降温了，记得穿秋裤。' }, { from: 'r', text: '别老点外卖，不干净。' }, { from: 'm', text: '知道啦' }] },
+    unknown: { name: '未知号码', av: '?', unread: 0, sub: '此号码不在你的通讯录中', msgs: [] },
   };
   S.smsOrder = ['wang', 'wuye', 'mom'];
   S.album = [
@@ -298,11 +320,12 @@ function initData() {
     { id: 'mlt', img: 'food_malatang', label: '上周的夜宵。', time: '12月1日' },
   ];
   S.notes = [
+    { id: 'rules', title: '深夜收餐守则', paper: true, body: RULES },
     { id: 'todo', title: '搬家待办', body: '☑ 交押金\n☑ 装猫眼App\n☐ 买灯泡（楼道的灯老闪）\n☐ 早点睡！！' },
     { id: 'drawer', title: '抽屉里的纸条（上一任租客的）', paper: true, body: '（字迹很乱，像是急着写的）\n\n如果半夜有人说送外卖——\n先问名字，再问号码。\n它答不全。\n\n千万，千万别开门。' },
   ];
   S.calls = [{ name: '房东 王姐', t: '11月20日', type: '呼出' }, { name: '妈', t: '12月6日', type: '呼入' }];
-  S.badges = { sms: 2, notes: 0 };
+  S.badges = { sms: 2, notes: 1 };
 }
 
 /* ---------- 5. 界面基础 ---------- */
@@ -343,8 +366,8 @@ function render() {
 function refreshIf(app) { if (S.view.app === app) render(); }
 function after() {
   const v = S.view;
-  $('#statusbar').classList.toggle('dk', (v.app === 'food' && v.page !== 'shop') || v.app === 'rate');
-  $('#homebar').classList.toggle('dk', v.app === 'food' || v.app === 'rate');
+  $('#statusbar').classList.toggle('dk', (v.app === 'food' && v.page !== 'shop') || v.app === 'rate' || v.app === 'sms');
+  $('#homebar').classList.toggle('dk', v.app === 'food' || v.app === 'rate' || v.app === 'sms');
   if (v.app === 'food') emit('foodOpen');
   const so = document.getElementById('fxorder');
   if (so) { const vw = so.closest('.view'), f = () => vw.classList.toggle('scrolled', so.scrollTop > 220); so.addEventListener('scroll', f, { passive: true }); f(); }
@@ -439,7 +462,7 @@ function doorDecide(r) { if (!S.cam.waiting) return; S.cam.waiting = false; emit
 
 /* ---------- 6. 视图 ---------- */
 const APPS = [
-  { id: 'food', name: '饱饱外卖', ic: '饱' }, { id: 'sms', name: '短信', ic: '💬' }, { id: 'cam', name: '猫眼', ic: '👁️' },
+  { id: 'food', name: '饱饱外卖', ic: '饱' }, { id: 'sms', name: '信息', ic: '💬' }, { id: 'cam', name: '猫眼', ic: '👁️' },
   { id: 'album', name: '相册', ic: '🌄' }, { id: 'browser', name: '浏览器', ic: '🌐' }, { id: 'notes', name: '便签', ic: '📝' },
 ];
 const DOCK = [{ id: 'phone', name: '电话', ic: '📞' }, { id: 'settings', name: '设置', ic: '⚙️' }];
@@ -459,7 +482,7 @@ VIEWS.home = () => `
   <div class="grid">${APPS.map(appIcon).join('')}</div>
   <div class="dock" style="grid-template-columns:repeat(2,1fr)">${DOCK.map(appIcon).join('')}</div>`;
 
-/* 外卖（浅色黄主题，版式参考主流外卖 App：首页分类+商家流、左右分栏点菜、地图送餐页） */
+/* 外卖（浅色黄主题，版式参考主流外卖 App：首页分类+商家流、左右分栏点菜、地图送餐页；一晚三单） */
 const svgI = (p, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const ICP = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -477,10 +500,13 @@ const ICP = {
   store: '<path d="M4 9 5.5 4h13L20 9M4 9v11h16V9M4 9h16"/><path d="M10 20v-6h4v6"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   wave: '<path d="M7 10a3 3 0 0 1 0 4M10.5 7.5a7 7 0 0 1 0 9M14 5a10.5 10.5 0 0 1 0 14"/>',
+  compose: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
 };
 const FI = { m1: 'food_malatang', m2: 'item_m2', m3: 'item_m3', m4: 'item_m4', m5: 'item_m5', f1: 'food_chicken', f2: 'item_f2', f3: 'item_f3', f4: 'item_f4', f5: 'item_f5', ap1: 'food_congee' };
 const itemImg = i => FI[i.id] || (/粥/.test(i.name) ? 'food_congee' : /鸡|薯|年糕|可乐/.test(i.name) ? 'food_chicken' : 'food_malatang');
-const ITEM_META = { m1: [812, 97, 26], m2: [356, 95, 28], m3: [1290, 98, 0], m4: [640, 96, 10], m5: [503, 94, 0], f1: [1022, 96, 35], f2: [1376, 97, 38], f3: [980, 95, 12], f4: [455, 93, 0], f5: [1530, 99, 0] };
+const ITEM_META = { m1: [812, 97, 26], m2: [356, 95, 28], m3: [1290, 98, 0], m4: [640, 96, 10], m5: [503, 94, 0], f1: [1022, 96, 35], f2: [1376, 97, 38], f3: [980, 95, 12], f4: [455, 93, 0], f5: [1530, 99, 0], ap1: [1, 100, 0] };
 const SHOP_META = {
   mlt: { sales: 2103, avg: 25, min: 20, fee: 3, feeOld: 5, time: '28分钟', dist: '1.2km', badge: '品牌', brand: '饱饱专送', notice: '深夜营业至凌晨3点，汤底每日现熬，辣度可备注。',
     coupons: [[3, '无门槛'], [8, '满40可用']], promos: [{ t: '20减3' }, { t: '40减8' }, { t: '夜宵神券', c: 'o' }, { t: '准时宝', c: 'g' }], rec: '汤底很香，深夜救星',
@@ -488,18 +514,19 @@ const SHOP_META = {
   fc: { sales: 3398, avg: 32, min: 20, fee: 3, feeOld: 6, time: '25分钟', dist: '0.9km', badge: '24h', brand: '饱饱专送', notice: '24小时营业，现点现炸，请耐心等待。',
     coupons: [[5, '满35可用'], [2, '无门槛']], promos: [{ t: '新客立减5' }, { t: '35减5' }, { t: '夜宵神券', c: 'o' }, { t: '准时宝', c: 'g' }], rec: '外皮超脆，凌晨也不糊弄',
     cats: [['热销', ['f1', 'f2', 'f3']], ['炸鸡', ['f1', 'f2']], ['小食', ['f3', 'f4']], ['饮料', ['f5']]] },
-  ap: { sales: 1, avg: 0, min: 0, fee: 0, time: '营业至天亮', dist: '0m', badge: '', brand: '', promos: [{ t: '仅接受预订', c: 'g' }, { t: '#1404', c: 'g' }], rec: '粥一直温着。等人来拿。' },
+  ap: { sales: 1, avg: 0, min: 0, fee: 0, time: '营业至天亮', dist: '0m', badge: '', brand: '', notice: '本店只做一碗粥。粥一直温着，等人来拿。',
+    coupons: [], promos: [{ t: '仅接受预订', c: 'g' }, { t: '#1404', c: 'g' }], rec: '粥一直温着。等人来拿。', cats: [['夜粥', ['ap1']]] },
 };
 const CATS = [['美食', '🍱', '#ffefd6'], ['甜点饮品', '🧋', '#ffe3ea'], ['超市便利', '🏪', '#e2f3ff'], ['蔬菜水果', '🥬', '#e3f7e1'], ['看病买药', '💊', '#e8f0ff'],
   ['炸鸡汉堡', '🍗', '#fff1dc'], ['夜宵', '🌙', '#ece6ff'], ['粥粉面', '🍜', '#fff4d6'], ['跑腿代购', '🛵', '#e0f7f3'], ['全部分类', '▦', '#f1f1f1']];
 const CLOSED = [['张记生煎包', '🥟', '4.7', 1634, '明日 06:30 营业'], ['好再来烧烤', '🍢', '4.6', 2251, '今日已打烊'], ['半糖甜品屋', '🍰', '4.8', 987, '明日 10:00 营业'], ['堡堡汉堡', '🍔', '4.5', 3120, '明日 07:00 营业']];
+const etaOf = n => ['', '00:41', '02:05', '——'][n] || '——';
 
 VIEWS.food = (page, arg) => {
-  if (page === 'shop') return arg === 'ap' ? apShop() : foodShop(arg);
+  if (page === 'shop') return foodShop(arg);
   if (page === 'checkout') return foodCheckout();
-  if (page === 'order') return foodOrder();
+  if (page === 'order') return foodOrder(arg);
   if (page === 'orders') return foodOrders();
-  if (page === 'chat') return foodChat();
   return foodHome();
 };
 const foodTabs = on => `<div class="fx-tabs">${[['home', '首页', 'home', 'food'], ['vip', '会员', 'vip', ''], ['orders', '订单', 'list', 'food/orders'], ['me', '我的', 'me', '']]
@@ -510,8 +537,8 @@ function cartSum() {
   return { list, sum: list.reduce((a, b) => a + b.price * b.qty, 0), n: list.reduce((a, b) => a + b.qty, 0) };
 }
 function ckTotals() {
-  const { list, sum } = cartSum(), m = SHOP_META[S.shopId] || { fee: 3 };
-  const fee = m.fee, pack = 1, cp = sum + fee + pack >= 30 ? 14.04 : 0;
+  const { list, sum } = cartSum(), m = SHOP_META[S.shopId] || { fee: 3 }, ap = S.shopId === 'ap';
+  const fee = m.fee, pack = ap ? 0 : 1, cp = !ap && sum + fee + pack >= 30 ? 14.04 : 0;
   return { list, sum, fee, pack, cp, total: +(sum + fee + pack - cp).toFixed(2) };
 }
 function shopCard(id) {
@@ -521,15 +548,15 @@ function shopCard(id) {
     <div class="fx-si"><div class="fx-sn">${s.name}</div>
       <div class="fx-sm"><b>${s.rate}分</b>月售${m.sales}${m.avg ? `　人均¥${m.avg}` : ''}<span>${m.time} ${m.dist}</span></div>
       <div class="fx-sm2">起送¥${m.min}　配送¥${m.fee}${m.feeOld ? ` <s>¥${m.feeOld}</s>` : ''}${m.brand ? `<span class="brand">${m.brand}</span>` : ''}</div>
-      <div class="fx-tags">${m.promos.map(p => `<em class="${p.c || ''}">${p.t}</em>`).join('')}</div>
+      <div class="fx-tags">${(id === 'ap' && S.ch === 'c3' ? [{ t: '营业中', c: 'o' }, { t: '#1404', c: 'g' }] : m.promos).map(p => `<em class="${p.c || ''}">${p.t}</em>`).join('')}</div>
       ${m.rec ? `<div class="fx-rec">“${m.rec}”</div>` : ''}</div></div>`;
 }
 function foodHome() {
   const late = S.ch !== 'intro', moved = !!(S.order && S.order.addr);
   const addr = (S.order && S.order.addr) || '青禾公寓14栋1404';
-  const open = late ? ['ap'] : ['mlt', 'fc', 'ap'];
+  const open = (S.openShops || []).slice();
   const closed = CLOSED.map(c => ({ name: c[0], emo: c[1], rate: c[2], sales: c[3], note: c[4] }));
-  if (late) closed.unshift({ id: 'mlt', note: '今日已打烊' }, { id: 'fc', note: '暂停营业' });
+  ['fc', 'mlt'].forEach(id => { if (!open.includes(id)) closed.unshift({ id, note: id === 'mlt' ? '今日已打烊' : '暂停营业' }); });
   const closedHTML = closed.map(c => {
     const s = c.id ? SHOPS[c.id] : null, m = c.id ? SHOP_META[c.id] : null;
     return `<div class="fx-shop closed" data-act="toast" data-arg="商家休息中，看看别家吧"><div class="fx-simg">${s ? `<img src="${IMG(s.img)}">` : `<div class="emo">${c.emo}</div>`}</div>
@@ -563,41 +590,30 @@ function foodShop(id) {
   <div class="fx-stabs"><b>点菜</b><span>评价 ${s.rate}</span><span>商家</span></div>
   <div class="fx-menu">
     <div class="fx-side">${m.cats.map((c, i) => `<div class="${i ? '' : 'on'}" data-act="cat" data-arg="${i}">${c[0]}</div>`).join('')}</div>
-    <div class="fx-items scroll" id="fxitems">${m.cats.map((c, i) => `<div class="fx-ch" id="fxc${i}">${c[0]}</div>${c[1].map(itemRow(id)).join('')}`).join('')}<div style="height:96px"></div></div>
+    <div class="fx-items scroll" id="fxitems">${m.cats.map((c, i) => `<div class="fx-ch" id="fxc${i}">${c[0]}</div>${c[1].map(itemRow(id)).join('')}`).join('')}
+      ${id === 'ap' ? '<div class="fx-rev"><div class="fx-rvh"><span class="av">匿</span><b>匿名用户 · 1404</b><small>2023-12-08</small></div><p class="g">（该用户未填写评价）</p><small class="g">骑手：陈默 · 送达用时：——</small></div>' : ''}<div style="height:96px"></div></div>
   </div>
   <div class="fx-cart"><div class="fx-cicon ${n ? 'on' : ''}">${svgI(ICP.bag, 24)}${n ? `<i>${n}</i>` : ''}</div>
     <div class="fx-ct">${n ? `<b>¥${sum}</b>` : '<span>未选购商品</span>'}<small>另需配送费¥${m.fee}</small></div>
     <button class="${ok ? '' : 'no'}" data-act="checkout">${ok ? '去结算' : (n ? `差¥${lack}起送` : `¥${m.min}起送`)}</button></div>`;
 }
-function apShop() {
-  return `<div class="fx-hero" style="background-image:url(${IMG('food_congee')})"><div class="fx-back" data-act="go" data-arg="food">‹</div></div>
-  <div class="fx-shead"><img src="${IMG('food_congee')}"><div><h2>阿婆夜粥</h2><p>5.0分 · 月售1 · 营业至天亮 · 0m</p></div></div>
-  <div class="fx-notice">公告：本店只做一碗粥。等人来拿。</div>
-  <div class="scroll fx-page" id="fxap">
-    <div class="fx-card"><div class="fx-item"><img src="${IMG('food_congee')}"><div class="fx-ii"><b>白粥</b><small>一碗，温的</small><small class="g">月售1　好评率100%</small>
-      <div class="fx-ip"><span class="pr"><i>¥</i>0</span><span class="fx-only">仅限预订 #1404</span></div></div></div></div>
-    <div class="fx-card"><h4>评价（1）</h4>
-      <div class="fx-rev"><div class="fx-rvh"><span class="av">匿</span><b>匿名用户 · 1404</b><small>2023-12-08</small></div><p class="g">（该用户未填写评价）</p><small class="g">骑手：陈默 · 送达用时：——</small></div>
-      <div class="fx-rev"><div class="fx-rvh"><span class="av">商</span><b>商家回复</b><small>每年 12-08</small></div><p>粥一直温着。等人来拿。</p></div></div>
-  </div>`;
-}
 function foodCheckout() {
-  const t = ckTotals(), s = SHOPS[S.shopId], m = SHOP_META[S.shopId];
+  const t = ckTotals(), s = SHOPS[S.shopId], m = SHOP_META[S.shopId], ap = S.shopId === 'ap';
+  const eta = S.ch === 'c2' ? '02:05' : ap ? '——' : '00:41';
+  const memo = ap ? `<div class="fx-row"><span>备注</span><span class="red">放门口，别敲门。<br><small class="g">商家默认备注，不可修改</small></span></div>`
+    : `<div class="fx-row col"><span>备注</span><div class="fx-chips">${memoList().map(n => `<span class="chip ${S.note === n ? 'on' : ''}" data-act="memo" data-arg="${n}">${n}</span>`).join('')}</div></div>`;
   return `<div class="fx-ck-top"><div class="fx-hdr"><span class="back" data-act="go" data-arg="food/shop/${S.shopId}">‹</span>提交订单</div>
     <div class="fx-addr"><b>青禾公寓 14栋 1404</b><span>林　138****1404</span>${hasPlace() ? `<em>📡 当前定位：${esc(place(true))}，与收货地址不一致</em>` : ''}</div>
-    <div class="fx-when"><span>立即送出</span><b>大约 00:41 送达 ›</b></div></div>
+    <div class="fx-when"><span>立即送出</span><b>${ap ? '天亮前送达 ›' : `大约 ${eta} 送达 ›`}</b></div></div>
   <div class="scroll fx-page" id="fxck">
     <div class="fx-card"><div class="fx-ch2"><img src="${IMG(s.img)}">${s.name}</div>
       ${t.list.map(i => `<div class="fx-li"><img src="${IMG(FI[i.id])}"><div><b>${i.name}</b><small>x${i.qty}</small></div><span>¥${i.price * i.qty}</span></div>`).join('')}
       <div class="fx-row"><span>打包费</span><span>¥${t.pack}</span></div>
       <div class="fx-row"><span>配送费</span><span>${m.feeOld ? `<s class="g">¥${m.feeOld}</s> ` : ''}¥${t.fee}</span></div>
-      <div class="fx-row"><span><em class="fx-red">券</em>夜宵神券</span><span class="fx-redt">${t.cp ? '-¥14.04' : '满¥30可用'}</span></div>
+      <div class="fx-row"><span><em class="fx-red">券</em>夜宵神券</span><span class="fx-redt">${t.cp ? '-¥14.04' : ap ? '本店不可用' : '满¥30可用'}</span></div>
       <div class="fx-row sum"><span>已优惠 ¥${t.cp ? '14.04' : '0'}</span><span>小计 <b>¥${t.total.toFixed(2)}</b></span></div></div>
-    <div class="fx-card">
-      <div class="fx-row"><span>餐具数量</span><span>依据餐量提供 ›</span></div>
-      <div class="fx-row col"><span>备注</span><div class="fx-chips">${MEMOS.map(n => `<span class="chip ${S.note === n ? 'on' : ''}" data-act="memo" data-arg="${n}">${n}</span>`).join('')}</div></div>
-      <div class="fx-row"><span>发票</span><span class="g">本店不支持开发票</span></div></div>
-    <div class="fx-card fx-safetip">🛡 <b>饱饱安心送</b> 已自动开启：深夜订单骑手到门口需报出核验码，核对无误再开门。</div>
+    <div class="fx-card"><div class="fx-row"><span>餐具数量</span><span>依据餐量提供 ›</span></div>${memo}<div class="fx-row"><span>发票</span><span class="g">本店不支持开发票</span></div></div>
+    <div class="fx-card fx-safetip">🛡 <b>饱饱安心送</b> 已自动开启：深夜订单骑手到门口需报出提取码，可要求出示电子工牌，核对无误再开门。</div>
     <div style="height:16px"></div>
   </div>
   <div class="fx-paybar"><div>合计 <b>¥${t.total.toFixed(2)}</b><small>${t.cp ? '已优惠¥14.04' : ''}</small></div><button data-act="pay">提交订单</button></div>`;
@@ -614,16 +630,18 @@ function routeAt(t) {
   const p = ROUTE[ROUTE.length - 1]; return { x: p[0], y: p[1], i: ROUTE.length - 1 };
 }
 const remainPts = p => [[p.x, p.y], ...ROUTE.slice(p.i)].map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
-function riderT(o) { if (o.ch === 3 && o.addr && o.status < 6) return o.t3 || 0.05; if (o.ch > 1) return 1; const v = [0, 0, 0.03, o.t || 0.12, 0.97, 1, 1][o.status]; return v == null ? 1 : v; }
+function riderT(o) {
+  if (o.n === 3) return o.status >= 6 ? 1 : (o.t3 || 0.05);
+  const v = [0, 0, 0.03, o.t || 0.12, 0.97, 1, 1][o.status]; return v == null ? 1 : v;
+}
 function bubbleText(o) {
-  if (o.ch === 2) return '已在你门口 1096 天';
-  if (o.ch === 3 && o.status >= 6) return '已送达';
-  if (o.ch === 3) return o.addr ? `正在赶来 · 距你 ${((1 - riderT(o)) * 1.8).toFixed(1)}km` : '就在门外，等你签收';
-  return ['等待商家接单', '骑手正在赶往商家', '骑手已取餐', `距你 ${((1 - riderT(o)) * 1.8).toFixed(1)}km`, '骑手已到楼下', '已送达', '已送达'][o.status] || '已送达';
+  const km = ((1 - riderT(o)) * 1.8).toFixed(1);
+  if (o.n === 3) return o.status >= 6 ? '已送达' : o.addr ? `正在赶来 · 距你 ${km}km` : `已超时 1096 天 · ${km}km`;
+  return ['等待商家接单', '骑手正在赶往商家', '骑手已取餐', `距你 ${km}km`, '骑手已到楼下', '已送达', '已送达'][o.status] || '已送达';
 }
 function mapSVG(o) {
-  const p = routeAt(riderT(o)), txt = bubbleText(o), bw = 24 + txt.length * 11;
-  const shop = o.ch === 1 ? (SHOPS[S.shopId] || SHOPS.mlt).name : '阿婆夜粥';
+  const R = rider(o), p = routeAt(riderT(o)), txt = bubbleText(o), bw = 24 + txt.length * 11;
+  const shop = SHOPS[o.shopId].name;
   const home = o.addr ? '你的位置 · ' + o.addr.replace('（你当前的位置）', '') : '青禾公寓14栋';
   const xs = [-10, 70, 150, 236, 296, 400], ys = [-10, 136, 170, 232, 300, 350];
   let blocks = '';
@@ -652,20 +670,21 @@ function mapSVG(o) {
     <polyline id="fxremain" points="${remainPts(p)}" stroke="#ff8a00" stroke-width="4.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
     <g transform="translate(${ROUTE[0][0]},${ROUTE[0][1]})" filter="url(#fsh)"><circle r="12" fill="#fff" stroke="#ff8a00" stroke-width="2.5"/><text y="4.3" text-anchor="middle" font-size="12" font-weight="700" fill="#ff8a00">商</text>
       <rect x="${-sw / 2}" y="16" width="${sw}" height="18" rx="9" fill="#fff"/><text y="28.5" text-anchor="middle" font-size="10" fill="#444">${esc(shop)}</text></g>
-    <g transform="translate(${ROUTE[ROUTE.length - 1][0]},${ROUTE[ROUTE.length - 1][1]})" filter="url(#fsh)"><path d="M0 0C-9-12-13-17-13-24a13 13 0 0 1 26 0c0 7-4 12-13 24z" fill="#FFD100" stroke="#d9a400"/><text y="-20" text-anchor="middle" font-size="11" font-weight="700" fill="#222">收</text>
+    <g transform="translate(${hx},${ROUTE[ROUTE.length - 1][1]})" filter="url(#fsh)"><path d="M0 0C-9-12-13-17-13-24a13 13 0 0 1 26 0c0 7-4 12-13 24z" fill="#FFD100" stroke="#d9a400"/><text y="-20" text-anchor="middle" font-size="11" font-weight="700" fill="#222">收</text>
       <rect x="${hlx}" y="6" width="${hw}" height="18" rx="9" fill="${o.addr ? '#ff4a26' : '#fff'}"/><text x="${hlx + hw / 2}" y="18.5" text-anchor="middle" font-size="10" fill="${o.addr ? '#fff' : '#444'}">${esc(home)}</text></g>
     <g id="fxrider" class="fx-rg" style="transform:translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)">
       <g filter="url(#fsh)"><rect id="fxbubr" x="${-bw / 2}" y="-58" width="${bw}" height="24" rx="12" fill="#fff"/><path d="M-5 -34.5h10l-5 5z" fill="#fff"/></g>
       <text id="fxbub" y="-42" text-anchor="middle" font-size="11.5" font-weight="600" fill="#222">${esc(txt)}</text>
-      <circle r="17" fill="#FFD100" filter="url(#fsh)"/><image href="img/avatar.jpg" x="-14" y="-14" width="28" height="28" clip-path="url(#clipav)" preserveAspectRatio="xMidYMid slice"/>
+      <circle r="17" fill="#FFD100" filter="url(#fsh)"/><image href="img/${R.av}.jpg" x="-14" y="-14" width="28" height="28" clip-path="url(#clipav)" preserveAspectRatio="xMidYMid slice"/>
     </g></svg>`;
 }
 function mapTick() {
   const o = S.order; if (!o) return;
-  if (o.ch === 1 && o.status === 3) o.t = (o.t || 0.12) + (0.86 - (o.t || 0.12)) * 0.012;
-  if (o.ch === 3 && o.addr) o.t3 = Math.min(0.995, (o.t3 || 0.05) + 0.0016);
+  if (o.n !== 3 && o.status === 3) o.t = (o.t || 0.12) + (0.86 - (o.t || 0.12)) * 0.012;
+  if (o.n === 3 && o.status < 6) o.t3 = Math.min(0.995, (o.t3 || 0.05) + (o.addr ? 0.0016 : 0.0007));
   if (!(S.view.app === 'food' && S.view.page === 'order')) return;
   const g = document.getElementById('fxrider'); if (!g) return;
+  const vo = viewOrder(); if (vo !== o) return;
   const p = routeAt(riderT(o));
   g.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
   const tx = document.getElementById('fxbub'), txt = bubbleText(o);
@@ -674,79 +693,64 @@ function mapTick() {
 }
 function orderHead(o) {
   if (o.mode === 'moved') return { big: '骑手正在前往你的位置', sub: '<span class="red">收货地址已被修改</span> · 订单信息已隐藏' };
-  if (o.mode === 'error') return { big: o.ch === 1 && o.status >= 5 ? '订单已送达' : '订单状态异常', sub: '网络异常，部分信息暂时无法加载' };
-  if (o.ch === 1) {
-    const B = ['订单已提交', '商家正在备餐', '骑手已取餐', '骑手正在送货', '骑手即将送达', '订单已送达', '订单已送达'];
-    const U = ['等待商家接单…', '商家已接单，骑手正在赶往商家', '骑手已取餐，正在火速赶来', '预计 <b>00:41</b> 送达 · 饱饱安心送', '骑手已到楼下，请留意敲门声', '感谢你对饱饱外卖的信任', '感谢你对饱饱外卖的信任'];
-    return { big: B[o.status], sub: U[o.status] };
-  }
-  if (o.ch === 2) return { big: '骑手正在送货', sub: '<span class="red">已超时 1096 天</span> · 原定 2023-12-08 04:00 送达' };
-  return { big: o.status >= 6 ? '订单已送达' : '等待签收', sub: '<span class="red">已超时 1096 天</span> · 请在天亮前签收' };
+  if (o.mode === 'error') return { big: o.status >= 5 ? '订单已送达' : '订单状态异常', sub: '网络异常，部分信息暂时无法加载' };
+  if (o.n === 3) return { big: o.status >= 6 ? '订单已送达' : '骑手正在送货', sub: '<span class="red">已与 2023-12-08 的订单 #1404 合并配送</span>' };
+  const B = ['订单已提交', '商家正在备餐', '骑手已取餐', '骑手正在送货', '骑手即将送达', '订单已送达', '订单已送达'];
+  const U = ['等待商家接单…', '商家已接单，骑手正在赶往商家', '骑手已取餐，正在火速赶来', `预计 <b>${etaOf(o.n)}</b> 送达 · 饱饱安心送`, '骑手已到楼下，请留意敲门声', '感谢你对饱饱外卖的信任', '感谢你对饱饱外卖的信任'];
+  return { big: B[o.status], sub: U[o.status] };
 }
+const viewOrder = () => (S.view.app === 'food' && S.view.page === 'order' && S.view.arg && S.orders[S.view.arg]) || S.order;
 function foodOrder() {
-  const o = S.order;
+  const o = viewOrder();
   if (!o) return foodOrders();
+  const R = rider(o), I = S.id;
   const cor = o.mode === 'corrupt', moved = o.mode === 'moved', err = o.mode === 'error' || moved;
   const X = t => cor ? `<span class="corrupt glitch-txt">${esc(garble(String(t)))}</span>` : esc(t);
   const hd = orderHead(o);
-  const mapCls = o.mode === 'error' ? 'err' : moved ? 'moved glitch' : (o.ch > 1 ? 'old' + (o.ch === 3 ? ' glitch' : '') : '');
+  const mapCls = o.mode === 'error' ? 'err' : moved ? 'moved glitch' : (o.n === 3 ? 'old glitch' : '');
   const flash = o.mode === 'flash' ? `<div class="fx-flash">⚠ 订单数据正在损坏，请尽快记住关键信息<div class="bar"><i id="fbar"></i></div></div>` : '';
   const refresh = cor && o.refreshLeft ? `<button class="fx-refresh" data-act="orderRefresh">刷新订单（剩余 1 次）</button>` : '';
-  const shopImg = o.ch === 1 ? (SHOPS[S.shopId] || SHOPS.mlt).img : 'food_congee';
+  const idLine = o.n === 2 ? `车牌 <i class="mono">青A·${X(I.b.plate)}</i> · ★${R.star}` : `工号 <i class="mono">${X(I[o.rider].work)}</i> · ★${R.star}`;
+  const subLine = o.n === 2 ? `隐私号尾号 <i class="mono">${X(I.b.tail)}</i> · ${R.look}` : `${R.look} · 已安全配送 ${R.trips} 单`;
   const mid = err
-    ? `<div class="fx-card fx-err"><div class="e1">⚠</div><b class="glitch-txt">${moved ? '订单信息已隐藏' : o.ch === 1 && o.status >= 5 ? '订单已送达' : '订单信息加载失败'}</b><small class="mono">ERR_1404 · DATA_CORRUPTED</small><small>骑手信息已隐藏，请在【猫眼】中当面核对</small>${o.addr ? `<small class="red">收货地址已更新：${esc(o.addr)}</small>` : ''}<button data-act="openChat">联系骑手</button></div>`
-    : `<div class="fx-card fx-rc"><img src="${IMG('avatar')}" class="${cor ? 'cor' : ''}"><div class="fx-ri"><b>${X('陈默')}<em>饱饱专送</em></b><span>工号 <i class="mono">${X(S.workId)}</i> · ★4.97</span><small>黄色头盔 · 电动车 · 已安全配送 3127 单</small></div>
-        <button class="fx-ib" data-act="openChat">${svgI(ICP.chat)}<span>消息</span></button><button class="fx-ib" data-act="riderCall">${svgI(ICP.phone)}<span>电话</span></button></div>
+    ? `<div class="fx-card fx-err"><div class="e1">⚠</div><b class="glitch-txt">${moved ? '订单信息已隐藏' : o.status >= 5 ? '订单已送达' : '订单信息加载失败'}</b><small class="mono">ERR_1404 · DATA_CORRUPTED</small><small>骑手信息已隐藏，请在【猫眼】中当面核对</small>${o.addr ? `<small class="red">收货地址已更新：${esc(o.addr)}</small>` : ''}<button data-act="openChat">联系骑手</button></div>`
+    : `<div class="fx-card fx-rc"><img src="${IMG(R.av)}" class="${cor ? 'cor' : ''}"><div class="fx-ri"><b>${X(R.name)}<em>饱饱专送</em></b><span>${idLine}</span><small>${subLine}</small></div>
+        <button class="fx-ib" data-act="openChat">${svgI(ICP.chat)}<span>短信</span></button><button class="fx-ib" data-act="riderCall">${svgI(ICP.phone)}<span>电话</span></button></div>
       <div class="fx-card fx-acts"><div data-act="urge">${svgI(ICP.clock)}<span>催单</span></div><div data-act="toast" data-arg="骑手已取餐，暂不支持修改地址">${svgI(ICP.pin)}<span>改地址</span></div><div data-act="toast" data-arg="骑手已取餐，无法取消订单">${svgI(ICP.xc)}<span>取消订单</span></div><div data-act="toast" data-arg="商家已休息，请稍后再试">${svgI(ICP.store)}<span>联系商家</span></div></div>
-      <div class="fx-card fx-safe"><div class="fx-sh">${svgI(ICP.shield, 18)}饱饱安心送 · 送达核验码</div><div class="fx-code">${X(S.codes[o.ch])}</div><p>骑手到门口会报出这串核验码。开门前请在【猫眼】中核对<b>姓名 / 工号 / 核验码 / 餐品</b>，全部一致再开门。</p></div>`;
+      <div class="fx-card fx-safe"><div class="fx-sh">${svgI(ICP.shield, 18)}饱饱安心送 · 送达提取码</div><div class="fx-code">${X(o.code)}</div><p>骑手到门口会报出这串提取码，也可以请他出示电子工牌。敲门习惯：<b>${X(R.knockTxt)}</b>。全部一致再开门。</p></div>`;
   const items = o.items.map(i => `<div class="fx-li"><img src="${IMG(itemImg(i))}"><div><b>${X(i.name)}</b><small>x${i.qty}</small></div><span>¥${(i.price * i.qty).toFixed(2)}</span></div>`).join('');
-  const total = o.ch === 1 ? (o.total || 0) : 0;
   return `<div class="fx-map ${mapCls}">${mapSVG(o)}${o.mode === 'error' ? '<div class="fx-maperr">地图加载失败<small>ERR_1404</small></div>' : ''}</div>
   <div class="fx-otop">订单详情</div><div class="fx-mback" data-act="go" data-arg="food/orders">‹</div><div class="fx-mkf">客服</div>
   <div class="fx-sheet2 scroll" id="fxorder"><div class="fx-sin">
     <div class="fx-sthead"><div class="fx-grab"></div><h2>${hd.big}</h2><p>${hd.sub}</p>${refresh}</div>
     ${flash}${mid}
-    <div class="fx-card"><div class="fx-ch2"><img src="${IMG(shopImg)}">${X(o.shop)}<span>›</span></div>${items}
-      <div class="fx-row"><span>配送费</span><span>¥${o.ch === 1 ? '3.00' : '0.00'}</span></div><div class="fx-row sum"><span></span><span>实付 <b>¥${total.toFixed(2)}</b></span></div></div>
+    <div class="fx-card"><div class="fx-ch2"><img src="${IMG(SHOPS[o.shopId].img)}">${X(o.shop)}<span>›</span></div>${items}
+      <div class="fx-row"><span>配送费</span><span>¥${SHOP_META[o.shopId].fee.toFixed(2)}</span></div><div class="fx-row sum"><span></span><span>实付 <b>¥${(o.total || 0).toFixed(2)}</b></span></div></div>
     <div class="fx-card"><h4>订单信息</h4>
       <div class="fx-row"><span>送达地址</span><span class="${o.addr ? 'red' : ''}">${X(o.addr || '青禾公寓 14栋 1404')}<br><small class="g">林 138****1404</small></span></div>
       <div class="fx-row"><span>备注</span><span>${X(o.note)}</span></div>
       <div class="fx-row"><span>配送服务</span><span>饱饱专送 · 安心送</span></div>
       <div class="fx-row"><span>订单号码</span><span>${X(o.no)}<em class="fx-copy">复制</em></span></div>
       <div class="fx-row"><span>下单时间</span><span>${X(o.time)}</span></div>
-      <div class="fx-row"><span>支付方式</span><span>${o.ch === 1 ? '零钱支付' : '预订（免单）'}</span></div></div>
+      <div class="fx-row"><span>支付方式</span><span>${o.n === 3 ? '预订（免单）' : '零钱支付'}</span></div></div>
   </div></div>`;
 }
 function foodOrders() {
-  const o = S.order, rows = [];
+  const rows = [];
   const card = (img, name, st, cls, line, price, time, btns, to) => `<div class="fx-oc" ${to ? `data-act="go" data-arg="${to}"` : ''}><div class="fx-och"><img src="${IMG(img)}"><b>${esc(name)} ›</b><span class="${cls}">${st}</span></div>
     <div class="fx-oci">${esc(line)}<span>¥${price}</span></div><div class="fx-ocb"><small>${time}</small>${btns.map(b => `<button class="${b[1] || ''}">${b[0]}</button>`).join('')}</div></div>`;
-  const shop = SHOPS[S.shopId] || SHOPS.mlt;
-  const first = S.order1.length ? S.order1[0].name + (S.order1.length > 1 ? ` 等${S.order1.reduce((a, b) => a + b.qty, 0)}件` : ` x${S.order1[0].qty}`) : '';
-  if (o && o.ch === 1) rows.push(card(shop.img, shop.name, o.status >= 5 ? '已送达' : ['等待接单', '商家备餐中', '骑手已取餐', '骑手配送中', '即将送达'][o.status], o.status >= 5 ? '' : 'hot', first, (o.total || 0).toFixed(2), '今天 00:16', o.status >= 5 ? [['再来一单'], ['评价', 'y']] : [['联系骑手', 'y']], 'food/order'));
-  if (o && o.ch > 1) {
-    rows.push(card('food_congee', '阿婆夜粥', o.ch === 3 ? '待签收' : '配送中', 'red', '白粥 x1', '0.00', '2023-12-08 03:33', [['查看订单', 'y']], 'food/order'));
-    rows.push(card(shop.img, shop.name, '已送达', '', first, (S.orderTotal || 0).toFixed(2), '今天 00:16', [['再来一单'], ['评价', 'y']], ''));
+  const ST = ['等待接单', '商家备餐中', '骑手已取餐', '骑手配送中', '即将送达', '已送达', '已送达'];
+  for (const n of [3, 2, 1]) {
+    const o = S.orders[n]; if (!o) continue;
+    const line = o.items[0].name + (o.items.length > 1 ? ` 等${o.items.reduce((a, b) => a + b.qty, 0)}件` : ` x${o.items[0].qty}`);
+    const done = n === 3 ? o.status >= 6 : o.status >= 5;
+    const st = n === 3 && !done ? '配送中 · 已超时1096天' : done ? '已送达' : ST[o.status];
+    rows.push(card(SHOPS[o.shopId].img, o.shop, st, done ? '' : n === 3 ? 'red' : 'hot', `${line} · 骑手 ${rider(o).name}`, (o.total || 0).toFixed(2), o.time.slice(5), done ? [['再来一单'], ['评价', 'y']] : [['联系骑手', 'y']], `food/order/${n}`));
   }
+  if (!S.orders[3] && S.ch !== 'intro') rows.push(card('food_congee', '阿婆夜粥', '配送中 · 已超时1096天', 'red', '白粥 x1 · 骑手 陈默', '0.00', '2023-12-08 03:33', [['查看订单', 'y']], ''));
   rows.push(card('food_malatang', '老街麻辣烫', '已完成', 'g', '招牌麻辣烫 x1', '25.00', '12-01 23:48', [['再来一单'], ['已评价']], ''));
   return `<div class="fx-hdr">订单</div><div class="fx-otabs"><b>全部</b><span>待评价</span><span>退款/售后</span></div>
   <div class="scroll fx-page" id="fxorders">${rows.join('')}<div class="fx-end">— 仅显示近 3 个月的订单 —</div></div>${foodTabs('orders')}`;
-}
-function foodChat() {
-  const o = S.order, delivered = o && o.ch === 1 && o.status >= 5;
-  const sub = S.chatTyping ? '对方正在输入…' : (delivered ? '订单已送达' : '骑手 · 饱饱专送');
-  const msgs = S.chat.map(m => {
-    if (m.from === 's') return `<div class="fx-msys">${esc(m.text)}</div>`;
-    if (m.from === 'm') return `<div class="fx-mrow me"><div class="fx-bub">${esc(m.text)}</div></div>`;
-    const body = m.k ? `<div class="fx-bub voice" data-act="playKnock" data-arg="${m.k}">${svgI(ICP.wave, 20)}<span>4″</span><em>点击收听敲门声</em></div>` : `<div class="fx-bub">${esc(m.text)}</div>`;
-    return `<div class="fx-mrow"><img src="${IMG('avatar')}">${body}</div>`;
-  }).join('');
-  const stripTxt = !o ? '' : o.ch === 1 ? (o.status >= 5 ? '订单已送达' : '预计 00:41 送达') : o.ch === 2 ? '已超时 1096 天' : '待签收 · 请在天亮前签收';
-  const strip = o ? `<div class="fx-cstrip" data-act="go" data-arg="food/order"><img src="${IMG(o.ch === 1 ? (SHOPS[S.shopId] || SHOPS.mlt).img : 'food_congee')}"><div><b>${esc(o.shop)}</b><small class="${o.ch > 1 ? 'red' : ''}">${stripTxt}</small></div><span>查看订单 ›</span></div>` : '';
-  const quick = S.chatChoices ? `<div class="fx-quick">${S.chatChoices.map((c, i) => `<button data-act="chatChoice" data-arg="${i}">${esc(c)}</button>`).join('')}</div>` : '';
-  return `<div class="fx-chdr"><span class="back" data-act="go" data-arg="food/order">‹</span><div><b>陈默</b><small class="${S.chatTyping ? 'typing' : ''}">${sub}</small></div><i class="fx-cphone" data-act="riderCall">${svgI(ICP.phone)}</i></div>${strip}
-  <div class="scroll fx-msgs" id="chatscroll">${msgs || '<div class="fx-msys">暂无消息</div>'}</div>
-  ${quick}<div class="fx-input"><span>${S.chatChoices ? '点击上方快捷回复' : '请输入消息…'}</span><b>发送</b></div>`;
 }
 function iosAlert(title, msg, btns, allowIdx) {
   return new Promise(res => {
@@ -757,39 +761,86 @@ function iosAlert(title, msg, btns, allowIdx) {
   });
 }
 
-/* 猫眼 */
+/* 猫眼（伪人核查：提问 / 看工牌 / 补光 / 放大） */
 function camLogHTML() {
   const c = S.cam;
-  if (!c.log.length) return `<p class="hint">${c.v ? '' : '门外有人敲门时，可以在这里向他提问，核对身份。'}</p>`;
+  if (!c.log.length) return `<p class="hint">${c.v ? '' : '门外有人敲门时，可以提问、看工牌、补光、放大画面，核对身份。'}</p>`;
   return c.log.map(e => e.hint ? `<p class="hint">${esc(e.text)}</p>` : `<p class="${e.me ? 'me' : ''} ${e.bad ? 'bad' : ''}"><span class="w">${e.who}：</span>${esc(e.shown)}</p>`).join('');
 }
 function updLog() { const l = $('#camlog'); if (l) { l.innerHTML = camLogHTML(); l.scrollTop = l.scrollHeight; } }
+function badgeHTML(v) {
+  const b = v.badge;
+  if (!b) return `<div class="ebadge none" data-act="camBadge">（门外的人没有举起工牌）</div>`;
+  return `<div class="ebadge ${b.mirror ? 'mir' : ''} ${b.wet ? 'wet' : ''}" data-act="camBadge">
+    <div class="eb-h"><b>饱饱外卖</b><span>骑手电子工牌</span></div>
+    <div class="eb-b"><div class="eb-ph ${b.stretch ? 'stretch' : ''}" style="background-image:url(${IMG(b.photo)})"></div>
+      <div class="eb-i"><p><span>姓名</span><b>${esc(b.name)}</b></p><p><span>${b.idLabel}</span><b class="mono">${esc(b.id)}</b></p><p><span>站点</span><b>${b.site}</b></p><p><span>有效期至</span><b class="${b.expired ? 'exp' : ''}">${esc(b.exp)}${b.expired ? '（已过期）' : ''}</b></p></div></div>
+    <div class="eb-f">轻点收起 · 饱饱安心送</div></div>`;
+}
 VIEWS.cam = () => {
   const c = S.cam, v = c.v;
   const img = v ? v.img : 'corridor_empty';
   const dis = c.waiting && !c.busy ? '' : 'disabled';
-  const qs = Q_LIST.map(q => `<button ${dis} class="${c.asked[q.id] ? 'done' : ''}" data-act="camAsk" data-arg="${q.id}">${q.t}</button>`).join('');
+  const qs = qset().map(q => `<button ${dis} class="${c.asked[q.id] ? 'done' : ''}" data-act="camAsk" data-arg="${q.id}">${q.t}</button>`).join('');
+  const tools = [
+    ['camReplay', '🔊', '敲门声', v ? '' : 'disabled'],
+    ['camBadge', '🪪', c.badge ? '收起工牌' : '看工牌', v && (c.badge || !dis) ? '' : 'disabled'],
+    ['camLight', '🔦', c.light ? '已补光' : '补光', !dis && !c.light ? '' : 'disabled'],
+    ['camZoom', '🔍', c.zoom ? '缩小' : '放大', v ? '' : 'disabled'],
+  ];
   return `<div class="cam-h"><span class="back" data-act="home">‹</span><b>青禾智能猫眼 · 1404</b><span class="live">● LIVE</span></div>
-  <div class="feed ${c.shake ? 'shk' : ''}"><img src="${IMG(img)}" class="${v && v.flip ? 'flip' : ''} ${c.fresh ? 'vin' : ''}"><canvas id="noise" width="160" height="120"></canvas><div class="roll"></div><div class="scan"></div><div class="vig"></div>
-    <div class="osd tl">CAM-1404 · 广角</div><div class="osd tr"><i class="rec"></i>REC</div><div class="osd bl" id="camts">${camTS()}</div>
-    ${v ? '' : '<div class="osd c">— 门外无人 —</div>'}${S.flags.floodDone && /^c3/.test(S.ch) ? `<div class="osd br" style="color:#ff6a5a">观看中 2 · ${esc(REAL.ip || '未知设备')}</div>` : ''}${c.deadline ? '<div class="tbar"><i id="tbar"></i></div>' : ''}</div>
+  <div class="feed ${c.shake ? 'shk' : ''} ${c.zoom ? 'zoom' : ''}"><img id="camimg" src="${IMG(img)}" class="${v && v.flip ? 'flip' : ''} ${c.fresh ? 'vin' : ''}" style="transform-origin:${v ? v.zo : '50% 50%'}"><canvas id="noise" width="160" height="120"></canvas><div class="roll"></div><div class="scan"></div><div class="vig"></div>
+    <div class="osd tl">CAM-1404 · 广角${c.zoom ? ' · 2.1x' : ''}</div><div class="osd tr"><i class="rec"></i>REC</div><div class="osd bl" id="camts">${camTS()}</div>
+    ${v ? '' : '<div class="osd c">— 门外无人 —</div>'}${S.flags.floodDone && /^c3/.test(S.ch) ? `<div class="osd br" style="color:#ff6a5a">观看中 2 · ${esc(REAL.ip || '未知设备')}</div>` : ''}${c.deadline ? '<div class="tbar"><i id="tbar"></i></div>' : ''}
+    ${c.badge && v ? badgeHTML(v) : ''}</div>
   <div class="camlog" id="camlog">${camLogHTML()}</div>
   <div class="qs">${qs}</div>
-  <button class="replay" ${v ? '' : 'disabled'} data-act="camReplay">▶ 回放刚才的敲门声</button>
+  <div class="tools">${tools.map(([a, ic, t, d]) => `<button ${d} data-act="${a}"><i>${ic}</i>${t}</button>`).join('')}</div>
   <div class="door"><button class="refuse" ${c.waiting ? '' : 'disabled'} data-act="camRefuse">不开门</button><button class="open ${c.waiting ? '' : 'off'}" id="holdopen"><i class="fill"></i><span>按住 开门</span></button></div>`;
 };
 
-/* 短信 */
-VIEWS.sms = (page, arg) => {
-  if (page === 't') {
-    const th = S.sms[arg]; th.unread = 0; calcSms();
-    return `${backH(esc(th.name), 'sms')}<div class="scroll" id="smsscroll"><div class="msgs">${th.msgs.map(m => `<div class="sms-t">${m.t}</div><div class="sms-b">${esc(m.text)}</div>`).join('')}</div></div>`;
-  }
-  return `${backH('短信')}<div class="scroll list">${S.smsOrder.map(id => {
-    const th = S.sms[id], last = th.msgs[th.msgs.length - 1];
-    return `<div class="li" data-act="go" data-arg="sms/t/${id}"><div class="av">${th.av}</div><div class="lt"><b>${esc(th.name)}<span>${last ? last.t : ''}</span></b><p>${esc(last ? last.text : '')}</p></div>${th.unread ? '<i class="dot"></i>' : ''}</div>`;
+/* 信息（iOS 风格） */
+const WAVE = [6, 10, 16, 9, 20, 13, 7, 18, 22, 11, 6, 15, 19, 9, 13, 21, 8, 12, 6, 10];
+function smsAv(th, size) {
+  return th.img ? `<img class="ios-av" src="${IMG(th.av)}" style="width:${size}px;height:${size}px">`
+    : `<span class="ios-av" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px">${esc(th.av)}</span>`;
+}
+function lastMsg(th) { return th.msgs[th.msgs.length - 1] || { text: '' }; }
+function lastTime(th) {
+  for (let i = th.msgs.length - 1; i >= 0; i--) { const t = th.msgs[i].t; if (t) return t.startsWith('今天 ') ? t.slice(3) : t.split(' ')[0]; }
+  return '';
+}
+function smsList() {
+  return `<div class="ios-top"><span>编辑</span><span>${svgI(ICP.compose, 22)}</span></div>
+  <div class="ios-title">信息</div><div class="ios-search">${svgI(ICP.search, 15)}搜索</div>
+  <div class="scroll ios-list" id="smslist">${S.smsOrder.map(id => {
+    const th = S.sms[id], last = lastMsg(th);
+    const pv = last.k ? '音频信息' : (last.from === 'm' ? '' : '') + last.text;
+    return `<div class="ios-row" data-act="go" data-arg="sms/t/${id}"><i class="${th.unread ? 'ud' : ''}"></i>${smsAv(th, 46)}
+      <div class="ios-rt"><div class="ios-r1"><b>${esc(th.name)}</b><span>${esc(lastTime(th))} ›</span></div><p>${esc(pv)}</p></div></div>`;
   }).join('')}</div>`;
-};
+}
+function smsThread(id) {
+  const th = S.sms[id]; if (!th) return smsList();
+  th.unread = 0; calcSms();
+  let lastMe = -1; th.msgs.forEach((m, i) => { if (m.from === 'm') lastMe = i; });
+  const rows = th.msgs.map((m, i) => {
+    const sep = m.t ? `<div class="ios-ts">${esc(m.t)}</div>` : '';
+    const me = m.from === 'm', nx = th.msgs[i + 1];
+    const tail = !nx || nx.from !== m.from || nx.t ? 'tail' : '';
+    const body = m.k
+      ? `<div class="ios-bub in voice ${tail}" data-act="playKnock" data-arg="${m.k}"><span class="pl">▶</span><span class="wv">${WAVE.map(h => `<i style="height:${h}px"></i>`).join('')}</span><span class="du">0:04</span></div>`
+      : `<div class="ios-bub ${me ? 'out' : 'in'} ${tail}">${esc(m.text)}</div>`;
+    return sep + body + (i === lastMe ? '<div class="ios-read">已送达</div>' : '');
+  }).join('');
+  const choice = S.chatChoices && S.chatThread === id;
+  return `<div class="ios-hdr"><span class="ios-back" data-act="go" data-arg="sms">‹<em>${S.badges.sms || ''}</em></span>
+    <div class="ios-who">${smsAv(th, 42)}<span>${esc(th.name)} ›</span></div><span class="ios-vid">${svgI(ICP.video, 26)}</span></div>
+  <div class="scroll ios-msgs" id="smsscroll">${th.sub ? `<div class="ios-ts">${esc(th.sub)}</div>` : ''}${rows}${S.typing === id ? '<div class="ios-bub in tail typing"><i></i><i></i><i></i></div>' : ''}</div>
+  ${choice ? `<div class="ios-qt">${S.chatChoices.map((c, i) => `<button data-act="chatChoice" data-arg="${i}">${esc(c)}</button>`).join('')}</div>` : ''}
+  <div class="ios-in"><span class="plus">+</span><span class="fld">${choice ? '<i>轻点上方的联想词回复</i>' : '短信'}<em>${svgI(ICP.mic, 19)}</em></span></div>`;
+}
+VIEWS.sms = (page, arg) => (page === 't' ? smsThread(arg) : smsList());
 /* 相册 */
 VIEWS.album = (page, arg) => {
   if (page === 'p') {
@@ -839,12 +890,12 @@ VIEWS.sign = () => {
   const lamps = [0, 1, 2].map(i => `<i class="${i < q.lives ? '' : 'off'}"></i>`).join('');
   const f = q.lives === 3 ? '' : q.lives === 2 ? 'filter:brightness(.6) contrast(1.3) saturate(.5)' : 'filter:brightness(.45) contrast(1.6) saturate(.2)';
   return `<div class="sg-img" style="background-image:url(${IMG(q.lives <= 1 ? 'fake_smile' : 'rider_close')});${f}"><div class="lamps">${lamps}</div></div>
-  <div class="sg-q"><div class="qn">签收核对 · ${q.i + 1} / ${q.list.length}　|　“你还记得我吗？”</div><h3>${esc(cur.q)}</h3></div>
+  <div class="sg-q"><div class="qn">签收核对 · ${q.i + 1} / ${q.list.length}　|　“今晚来过的人，你都记得吗？”</div><h3>${esc(cur.q)}</h3></div>
   <div class="sg-opts">${cur.opts.map((o, i) => `<div class="op"><button class="a" data-act="answer" data-arg="${i}">${esc(o)}</button>${cur.knocks ? `<button class="pl" data-act="playKnock" data-arg="${cur.knocks[i]}">▶</button>` : ''}</div>`).join('')}</div>`;
 };
 VIEWS.rate = () => `<div class="fx-hdr">订单已送达</div><div class="scroll fx-page" id="fxrate">
   <div class="fx-card fx-done"><div class="ok">✓</div><h2>订单已送达</h2><p>阿婆夜粥 · 白粥 ×1<br>配送用时 1096 天 2 小时 27 分</p></div>
-  <div class="fx-card fx-rate"><div class="fx-rc"><img src="${IMG('avatar')}"><div class="fx-ri"><b>陈默<em>饱饱专送</em></b><span>工号 <i class="mono">${S.workId}</i></span><small>本单已完成 · 骑手已离开</small></div></div>
+  <div class="fx-card fx-rate"><div class="fx-rc"><img src="${IMG('avatar')}"><div class="fx-ri"><b>陈默<em>饱饱专送</em></b><span>工号 <i class="mono">${S.id.c.work}</i></span><small>本单已完成 · 骑手已离开</small></div></div>
     <p class="q">骑手送餐服务满意吗？</p>
     <div class="stars">${[1, 2, 3, 4, 5].map(n => `<span class="${n <= S.rateStars ? 'on' : ''}" data-act="star" data-arg="${n}">★</span>`).join('')}</div>
     <div class="rate-t">${S.rateStars ? '骑手很好。他叫陈默。' : '<span style="color:#aaa">点亮星星后自动填写</span>'}</div>
@@ -856,10 +907,7 @@ VIEWS.rate = () => `<div class="fx-hdr">订单已送达</div><div class="scroll 
 const ACT = {
   home() { if (S.lock || ['lock', 'boot', 'sign', 'rate'].includes(S.view.app)) return; go('home'); },
   open(id) {
-    if (id === 'food') {
-      if (S.badges.food && S.chat.length) return go('food', 'chat');
-      return go(S.order ? 'food/order' : 'food');
-    }
+    if (id === 'food') return go(S.canOrder || !S.order ? 'food' : 'food/order');
     go(id);
   },
   go(p) { go(p); },
@@ -872,30 +920,33 @@ const ACT = {
     else go(n.app);
   },
   openChat() {
-    if (!S.chat.length && !S.order) return toast('暂无消息');
-    go('food', 'chat');
+    const o = (S.view.app === 'food' && S.view.page === 'order' && viewOrder()) || S.order;
+    if (!o) return toast('暂无消息');
+    const r = rider(o); ensureThread(r); go('sms', 't', r.th);
   },
   add(id) {
-    if (S.ch !== 'intro') return toast('你还有一笔订单没送到。');
-    const shopId = id[0] === 'm' ? 'mlt' : 'fc';
+    const shopId = id.startsWith('ap') ? 'ap' : id[0] === 'm' ? 'mlt' : 'fc';
+    if (shopId === 'ap' && S.ch !== 'c3') return toast('阿婆夜粥仅接受 #1404 预订，03:33 后开放');
+    if (!S.canOrder) return toast('你还有一笔订单没送到。');
+    if (!S.openShops.includes(shopId)) return toast('商家已休息');
     if (S.shopId && S.shopId !== shopId && Object.keys(S.cart).length) { S.cart = {}; toast('已清空另一家店的购物车'); }
     S.shopId = shopId; S.cart[id] = Math.min(5, (S.cart[id] || 0) + 1); render();
   },
   sub(id) { if (!S.cart[id]) return; S.cart[id]--; if (!S.cart[id]) delete S.cart[id]; render(); },
-  checkout() { if (!cartSum().n) return toast('先选点吃的吧'); if (S.ch !== 'intro') return; go('food', 'checkout'); },
-  memo(n) { S.note = n; render(); },
+  checkout() { const t = cartSum(), m = SHOP_META[S.shopId]; if (!t.n) return toast('先选点吃的吧'); if (!S.canOrder) return; if (t.sum < m.min) return toast(`还差 ¥${m.min - t.sum} 起送`); go('food', 'checkout'); },
+  memo(n) { if (S.shopId === 'ap') return toast('该商家备注不可修改'); S.note = n; render(); },
   cat(i) {
     const box = $('#fxitems'), h = $('#fxc' + i);
     if (box && h) box.scrollTop = h.offsetTop - 2;
     document.querySelectorAll('.fx-side div').forEach((d, k) => d.classList.toggle('on', k === +i));
   },
-  urge() { toast(S.order && S.order.ch > 1 ? '该订单已超时 1096 天，无法催单' : '已提醒骑手尽快送达'); },
+  urge() { toast(S.order && S.order.n === 3 ? '该订单已超时 1096 天，无法催单' : '已提醒骑手尽快送达'); },
   riderCall() {
-    if (S.order && S.order.ch > 1) { A.staticN(1.2, 0.08); toast('您拨打的号码是空号'); }
+    if (S.order && S.order.n === 3) { A.staticN(1.2, 0.08); toast('您拨打的号码是空号'); }
     else toast('骑手正在骑行中，建议发消息联系');
   },
   async pay() {
-    if (S.ch !== 'intro' || S.flags.paying) return;
+    if (!S.canOrder || S.flags.paying) return;
     const t = ckTotals(); if (!t.list.length) return;
     S.flags.paying = true;
     const m = $('#modal'); m.className = 'on sheet';
@@ -913,13 +964,16 @@ const ACT = {
     await delay(1100); A.chime();
     $('.fx-paysheet').innerHTML = '<div class="fx-ps-wait ok"><i>✓</i>支付成功</div>';
     await delay(900); closeModal();
-    S.order1 = t.list.map(i => ({ id: i.id, name: i.name, qty: i.qty, price: i.price }));
-    S.orderTotal = t.total;
+    S.lastOrder = { shopId: S.shopId, items: t.list.map(i => ({ id: i.id, name: i.name, qty: i.qty, price: i.price })), total: t.total, note: S.shopId === 'ap' ? '放门口，别敲门。' : S.note };
+    S.cart = {}; S.flags.paying = false; S.canOrder = false;
     emit('ordered');
   },
   chatChoice(i) { if (S.chatChoices) emit('chatChoice', +i); },
   playKnock(p) { A.knock(p); },
   camAsk(q) { camAsk(q); },
+  camBadge() { camBadge(); },
+  camLight() { camLight(); },
+  camZoom() { camZoom(); },
   camReplay() { if (S.cam.v) A.knock(S.cam.v.knock); },
   camRefuse() { doorDecide('refuse'); },
   orderRefresh() { emit('orderRefresh'); },
@@ -945,7 +999,7 @@ PHONE.addEventListener('click', e => {
   if (S.view.app === 'lock' && !S.lock && e.target.closest('#screen')) go('home');
 });
 
-/* ---------- 8. 猫眼访客 ---------- */
+/* ---------- 8. 猫眼访客（伪人核查：提问 / 工牌 / 补光 / 放大） ---------- */
 function hintLine(text) { return { hint: true, text }; }
 function camShake(ms) {
   if (S.calm) return;
@@ -978,21 +1032,72 @@ function camSay(text, v, who = '门外') {
     step();
   });
 }
+function camLock(on) { document.querySelectorAll('.qs button, .tools [data-act="camBadge"], .tools [data-act="camLight"]').forEach(b => { b.disabled = on; }); }
 async function camAsk(q) {
   const c = S.cam, v = c.v;
   if (!v || !c.waiting || c.busy) return;
-  c.busy = true; c.asked[q] = true;
-  document.querySelectorAll('.qs button').forEach(b => { b.disabled = true; });
-  c.log.push({ who: '你', text: Q_TEXT[q], shown: Q_TEXT[q], me: true }); updLog(); A.send();
+  c.busy = true; c.asked[q] = true; camLock(true);
+  const qt = (qset().find(x => x.id === q) || {}).t || '';
+  c.log.push({ who: '你', text: qt, shown: qt, me: true }); updLog(); A.send();
   await delay(450 + rnd(450));
   const tok = c.token;
-  await camSay(v.ans[q], v);
-  c.busy = false;
+  await camSay((v.ans && v.ans[q]) || '……', v);
   if (c.token !== tok) return;
-  document.querySelectorAll('.qs button').forEach(b => { b.disabled = !c.waiting; if (c.asked[b.dataset.arg]) b.classList.add('done'); });
+  c.busy = false; refreshIf('cam');
   if (!v.real && Object.keys(c.asked).length >= 3 && !v.agitated) {
     v.agitated = true; await delay(700);
     if (c.token === tok) { A.knock('bang', 1.2); camShake(900); }
+  }
+}
+async function camBadge() {
+  const c = S.cam, v = c.v;
+  if (!v) return;
+  if (c.badge) { c.badge = false; refreshIf('cam'); return; }
+  if (!c.waiting || c.busy) return;
+  c.busy = true; camLock(true);
+  c.log.push({ who: '你', text: '请出示一下工牌。', shown: '请出示一下工牌。', me: true }); updLog(); A.send();
+  await delay(600);
+  const tok = c.token;
+  await camSay(v.badge ? (v.badgeSay || '好。') : (v.noBadge || '……'), v);
+  if (c.token !== tok) return;
+  c.busy = false; c.badge = true; A.paper(); refreshIf('cam');
+}
+async function camLight() {
+  const c = S.cam, v = c.v;
+  if (!v || !c.waiting || c.busy || c.light) return;
+  c.light = 1; S.battery = Math.max(1, S.battery - 1); updateStatus();
+  A.flashSnd();
+  const f = $('.feed'); if (f) { f.classList.remove('lit'); void f.offsetWidth; f.classList.add('lit'); }
+  const im = $('#camimg');
+  if (v.trueImg && im) {
+    const orig = im.src, fl = im.classList.contains('flip');
+    setTimeout(() => { im.src = IMG(v.trueImg); im.classList.remove('flip'); A.sting(); vib([60, 30, 120]); }, 70);
+    setTimeout(() => { im.src = orig; im.classList.toggle('flip', fl); }, 360);
+  }
+  const tok = c.token;
+  await delay(600);
+  if (c.token !== tok) return;
+  c.log.push(hintLine(v.lightLine || (v.trueImg ? '（灯亮的一瞬间，你看见了别的东西。）' : '（灯光下，门外的人眯了一下眼。）')));
+  refreshIf('cam');
+  if (v.trueImg && !v.real) { await delay(400); if (c.token === tok) { A.knock('bang', 1.1); camShake(700); } }
+}
+function camZoom() {
+  const c = S.cam, v = c.v; if (!v) return;
+  c.zoom = !c.zoom;
+  const f = $('.feed'); if (f) f.classList.toggle('zoom', c.zoom);
+  const b = document.querySelector('.tools [data-act="camZoom"]'); if (b) b.innerHTML = `<i>🔍</i>${c.zoom ? '缩小' : '放大'}`;
+  clearTimeout(c.zoomT);
+  if (c.zoom && v.trueImg && !v.zoomSeen) {
+    const tok = c.token;
+    c.zoomT = setTimeout(() => {
+      if (c.token !== tok || !c.zoom) return;
+      v.zoomSeen = true;
+      const im = $('#camimg'); if (!im) return;
+      const orig = im.src;
+      im.src = IMG(v.trueImg); A.sting(); camShake(380);
+      setTimeout(() => { im.src = orig; }, 120);
+      c.log.push(hintLine('（它好像也凑近了猫眼。）')); updLog();
+    }, 2300);
   }
 }
 function knockAlert(v, again) {
@@ -1003,9 +1108,15 @@ function knockAlert(v, again) {
     refreshIf('home');
   }
 }
+function camReset(v) {
+  const c = S.cam;
+  c.v = v; c.log = []; c.asked = {}; c.token++; c.fresh = !!v; c.shake = false; c.deadline = 0; c.busy = false; c.waiting = false;
+  c.zoom = false; c.badge = false; c.light = 0; clearTimeout(c.zoomT);
+}
+function clearCam() { camReset(null); refreshIf('cam'); }
 async function visit(v, opt = {}) {
   const c = S.cam;
-  c.v = v; c.log = []; c.asked = {}; c.token++; c.fresh = true; c.shake = false; c.deadline = 0; c.busy = false; c.waiting = false;
+  camReset(v);
   knockAlert(v);
   refreshIf('cam');
   while (S.view.app !== 'cam') {
@@ -1022,13 +1133,13 @@ async function visit(v, opt = {}) {
   if (opt.timeout) r = await race(opt.timeout, 'door');
   else {
     for (;;) {
-      r = await race(24000, 'door');
+      r = await race(26000, 'door');
       if (r !== 'timeout') break;
-      if (v.real) { A.knock('real'); camSay('您好？还在吗？', v); }
+      if (v.real) { A.knock(v.knock); camSay('您好？还在吗？', v); }
       else { A.knock('bang', 1.3); camShake(1000); camSay(v.impatient || '……开门。', v); }
     }
   }
-  c.waiting = false; c.deadline = 0;
+  c.waiting = false; c.deadline = 0; c.badge = false;
   refreshIf('cam');
   return r;
 }
@@ -1049,75 +1160,113 @@ async function fakeLeave(v, r) {
   await camSay(r === 'timeout' ? '……' : (v.refuse || '……'), v);
   A.knock('bang', 1.5); camShake(1400);
   await sleep(1600);
-  S.cam.v = null; S.cam.log.push(hintLine('（脚步声远去了。）')); refreshIf('cam');
+  S.cam.v = null; S.cam.log.push(hintLine('（脚步声远去了。）')); S.cam.badge = false; refreshIf('cam');
 }
 
-function itemsSay() { return S.order1.map(i => `${i.name}${i.qty > 1 ? i.qty + '份' : '一份'}`).join('，'); }
+const itemsSay = o => (o.items || []).map(i => `${i.name}${i.qty > 1 ? i.qty + '份' : '一份'}`).join('，');
+const spacedPlate = p => `青A ${[...p].join(' ')}`;
+function mutPlate(p) { return Math.random() < 0.5 ? p[0] + swapCode(p.slice(1)) : pick([...'BCDEFGHJKLMN'].filter(x => x !== p[0])) + p.slice(1); }
 function V(kind) {
-  const C1 = S.codes[1], C2 = S.codes[2], C3 = S.codes[3], W = S.workId;
-  const base = { kind, real: false, knock: 'real', img: 'rider_real', flip: false, voice: 'ok' };
+  const I = S.id, o1 = S.orders[1] || {}, o2 = S.orders[2] || {}, o3 = S.orders[3] || {};
+  const base = { kind, real: false, knock: 'real', img: 'rider_real', flip: false, voice: 'ok', zo: '51% 40%' };
+  const badge = (name, idLabel, id, photo, exp, extra = {}) => ({ name, idLabel, id, photo, exp, site: '青禾站', ...extra });
   const T = {
-    c1real: { real: true, greet: '您好，饱饱外卖，到了。', hurt: '……是我啊。你再看看？',
-      ans: { name: '我是陈默，给您送餐的骑手。', code: `核验码是 ${spaced(C1)}。`, items: `${itemsSay()}，都在这儿了。`, work: `工号 ${spaced(W)}。` } },
-    c1fake: { knock: 'even5', voice: 'bad', greet: '您好，饱饱外卖，到了。', refuse: '……开门。',
-      ans: { name: '我是陈默，给您送餐的骑手。', code: '核验码是……核验码……核验码是……', items: '你点的……你点的是……开门就知道了。', work: '工号……工……号……' } },
-    c2red: { img: 'fake_red', knock: 'even4', voice: 'bad', greet: '外卖。开门。', refuse: '…………',
-      ans: { name: '陈默。', code: `核验码 ${spaced(mutateCode(C2))}。`, items: '白粥，一碗。', work: `工号 ${spaced(swapCode(W))}。` } },
-    c2shadow: { img: 'corridor_shadow', voice: 'low', greet: '您好……外卖到了。我就在门口。', refuse: '你看不见我吗？我就站在你门口啊。', impatient: '我就在这儿啊。开门。',
-      ans: { name: '我是陈默呀。', code: `核验码 ${spaced(C2)}。`, items: '白粥一碗，还热着呢。', work: '工号……工号……你开门，我给你看。' } },
-    c2real: { real: true, greet: '是我，陈默。粥到了。', hurt: '……是我。真的是我。',
-      ans: { name: '陈默。三年前也是我。', code: `核验码 ${spaced(C2)}。`, items: '阿婆夜粥，白粥一碗。', work: `工号 ${spaced(W)}。` } },
-    c3smile: { img: 'fake_smile', greet: '您好，饱饱外卖。请签收。', refuse: '嘻。',
-      ans: { name: '陈默。', code: `核验码 ${spaced(C3)}。`, items: '白粥一碗。', work: `工号 ${spaced(W)}。` } },
-    c3mirror: { flip: true, greet: '您好，饱饱外卖。请签收。', refuse: '……为什么？我和他，一模一样。',
-      ans: { name: '我是陈默。', code: `核验码 ${spaced(rev(C3))}。`, items: '白粥一碗。', work: `工号 ${spaced(W)}。` } },
-    c3noface: { img: 'fake_noface', voice: 'bad', greet: '……嗯。嗯嗯……', refuse: '嗯嗯嗯嗯嗯嗯嗯嗯嗯！',
-      ans: { name: '嗯嗯……嗯。', code: '嗯……嗯嗯嗯……', items: '……嗯。', work: '嗯嗯嗯嗯嗯嗯嗯。' } },
-    c3real: { real: true, greet: '是我，陈默。最后一趟了。', hurt: '……是我。别怕。',
-      ans: { name: '陈默。', code: `核验码 ${spaced(C3)}。`, items: '白粥一碗。三年了，还温着。', work: `工号 ${spaced(W)}。` } },
+    /* 第一单 · 周小满 */
+    a_real: { real: true, img: 'a_real', knock: 'twotwo', voice: 'hi', greet: '你好～饱饱外卖，到啦！', hurt: '……是我呀，周小满。你再看看？',
+      ans: { name: '周小满，饱饱骑手～', work: `工号 ${spaced(I.a.work)}。`, code: `提取码 ${spaced(o1.code)}。`, items: `${itemsSay(o1)}，都在这儿！` },
+      badge: badge('周小满', '工号', I.a.work, 'a_avatar', '2027-06-30'), badgeSay: '喏，工牌～', lightLine: '（灯光下，她抬手挡了一下眼睛。镜片反着光。）' },
+    a_fake: { img: 'a_nog', trueImg: 'a_fake', knock: 'even5', voice: 'bad', greet: '你好……饱饱外卖……到啦……', refuse: '……好冷啊。开门。', impatient: '好冷……开门……',
+      ans: { name: '周……小……满……', work: `工号 ${spaced(mutateCode(I.a.work))}。`, code: '提取码……提取码……被水泡烂了……', items: '……你点的……湿的……' },
+      badge: badge('周小满', '工号', mutateCode(I.a.work), 'g_avatar', '2027-06-30', { wet: true }), badgeSay: '工牌……给你看……', lightLine: '（灯亮的一瞬间，你看见她站在一滩黑水里。）' },
+    /* 第二单 · 刘大强 */
+    b_neck: { img: 'b_neck', trueImg: 'b_hang', knock: 'even4', voice: 'bad', zo: '51% 30%', greet: '外卖。开门。', refuse: '…………', impatient: '开门。',
+      ans: { plate: `车牌 ${spacedPlate(mutPlate(I.b.plate))}。`, tail: `尾号 ${spaced(mutateCode(I.b.tail))}。`, code: `提取码 ${spaced(o2.code)}。`, note: '备注……没写。' },
+      badge: badge('刘大强', '车牌', '青A·' + mutPlate(I.b.plate), 'b_avatar', '2027-03-31', { stretch: true }), badgeSay: '工牌。', lightLine: '（灯亮的一瞬间，它的脖子一直伸到了天花板。）' },
+    b_shadow: { img: 'corridor_shadow', trueImg: 'b_jump_shadow', knock: 'heavy3', voice: 'low', zo: '74% 42%', greet: '外卖到了。我就在门口。', refuse: '你看不见我吗？我就站在你门口啊。', impatient: '我就在这儿啊。开门。',
+      ans: { plate: `车牌 ${spacedPlate(I.b.plate)}。`, tail: '尾号……你开门，我给你看。', code: `提取码 ${spaced(o2.code)}。`, note: `备注写的是「${o2.note}」。` },
+      badge: null, noBadge: '工牌……在我身上。你开门就看见了。', lightLine: '（灯亮的一瞬间，墙上的影子朝你转过了头。）' },
+    b_real: { real: true, img: 'b_real', knock: 'heavy3', voice: 'low', zo: '51% 32%', greet: '饱饱外卖。你的外卖到了。', hurt: '……是我，刘大强。你问我车牌。',
+      ans: { plate: `车牌 ${spacedPlate(I.b.plate)}，车停楼下了。`, tail: `尾号 ${spaced(I.b.tail)}。`, code: `提取码 ${spaced(o2.code)}。`, note: `备注写的「${o2.note}」，我照做了。` },
+      badge: badge('刘大强', '车牌', '青A·' + I.b.plate, 'b_avatar', '2027-03-31'), badgeSay: '工牌，你看。', lightLine: '（灯光下，他眯了一下眼，红围巾上还沾着雨水。）' },
+    /* 第三单 · 陈默 */
+    c_smile: { img: 'fake_smile', trueImg: 'jump_smile', greet: '您好，饱饱外卖。请签收。', refuse: '嘻。',
+      ans: { name: '陈默。', work: `工号 ${spaced(I.c.work)}。`, code: `提取码 ${spaced(o3.code)}。`, where: '送到你这儿。一直都是你这儿。' },
+      badge: badge('陈默', '工号', I.c.work, 's_avatar', '2027-12-31'), badgeSay: '嘻。工牌，新的。', lightLine: '（灯亮的一瞬间，它的嘴咧到了耳根。）' },
+    c_mirror: { img: 'rider_real', flip: true, trueImg: 'jump_rider', zo: '49% 40%', greet: '您好，饱饱外卖。请签收。', refuse: '……为什么？我和他，一模一样。',
+      ans: { name: '我是陈默。', work: `工号 ${spaced(I.c.work)}。`, code: `提取码 ${spaced(rev(o3.code))}。`, where: '1404。' },
+      badge: badge('陈默', '工号', I.c.work, 'avatar', '2023-12-08', { mirror: true, expired: true }), badgeSay: '工牌在这儿。', lightLine: '（灯亮的一瞬间，它的脸像蜡一样往下淌。）' },
+    c_noface: { img: 'fake_noface', trueImg: 'jump_noface', voice: 'bad', greet: '……嗯。嗯嗯……', refuse: '嗯嗯嗯嗯嗯嗯嗯嗯嗯！',
+      ans: Object.fromEntries(QSETS[3].map(q => [q.id, q.t])),
+      badge: badge('■■', '工号', '????', 'n_avatar', '????-??-??'), badgeSay: '嗯。', lightLine: '（灯亮的一瞬间，那张脸从中间裂开了。）' },
+    c_real: { real: true, img: 'rider_real', greet: '是我，陈默。最后一趟了。', hurt: '……是我。别怕。',
+      ans: { name: '陈默。', work: `工号 ${spaced(I.c.work)}。`, code: `提取码 ${spaced(o3.code)}。`, where: '1404 门口。我在那儿站了四十一分钟。' },
+      badge: badge('陈默', '工号', I.c.work, 'avatar', '2023-12-08', { expired: true }), badgeSay: '工牌……早就过期了。', lightLine: '（灯光下，他好像比刚才更淡了一点。）' },
   };
   return Object.assign(base, T[kind]);
 }
 const DEATH = {
-  c1fake: { img: 'jump_rider', title: '你开了门', line: '陈默已经把餐送到了。<br>门外的东西，学会了他的脸。', tip: '提示：真正的陈默敲门是「三短一长」，而且他已经说过自己下楼了。' },
-  c2red: { img: 'jump_rider', title: '你开了门', line: '红色的头盔，歪着的脖子。<br>它报出的号码，差了一位。', tip: '提示：核验码和工号，每一位都要对。也看看他戴的头盔。' },
-  c2shadow: { img: 'jump_face', title: '你开了门', line: '门外没有人。<br>只有一个影子，和一只伸进门缝的手。', tip: '提示：敲门声对了，不代表门外有人。先看画面。' },
-  c3smile: { img: 'jump_face', title: '你开了门', line: '它笑得太开了。', tip: '提示：它已经偷听到了所有数字。看清画面里的那张脸。' },
-  c3mirror: { img: 'jump_rider', title: '你开了门', line: '一模一样——<br>只是左右反了。', tip: '提示：它像照镜子一样学他。餐袋在画面哪一侧？核验码是不是倒着念的？' },
-  c3noface: { img: 'jump_face', title: '你开了门', line: '它没有脸。<br>它只是想要一张。', tip: '提示：……这个真的需要提示吗？' },
-  missed: { img: 'jump_face', title: '你没有开门', line: '陈默在门口站了很久，最后转身走进了楼梯间。<br>走廊的灯灭了。只剩下它。', tip: '提示：名字、工号、核验码、餐品、敲门声全都对得上的，才是他。' },
+  a_fake: { img: 'a_jump', title: '你开了门', line: '门外站着的是周小满。<br>浑身湿透，黑水从镜片后面一直往下流。', tip: '提示：周小满戴着圆框眼镜，敲门是「两下，停，再两下」。而且她已经说过自己下楼了——送达过的骑手不会再回来。' },
+  b_neck: { img: 'b_jump_hang', title: '你开了门', line: '刘大强的脖子，一直伸到了天花板。<br>它低下头，看着你。', tip: '提示：车牌号和手机尾号要逐位核对。放大画面，看看他的脖子；工牌上的照片也被拉长了。' },
+  b_shadow: { img: 'b_jump_shadow', title: '你开了门', line: '门外没有人。<br>只有一个影子，围着红围巾。', tip: '提示：敲门声对了，不代表门外有人。只有影子、没有人的，不要回应。' },
+  c_smile: { img: 'jump_smile', title: '你开了门', line: '它笑得太开了。<br>手里还拿着一张崭新的工牌。', tip: '提示：陈默的工牌三年前就过期了。拿着新工牌来的，都不是他。' },
+  c_mirror: { img: 'jump_rider', title: '你开了门', line: '一模一样——<br>只是左右反了。', tip: '提示：工牌上的字是反的，餐袋换到了另一只手，提取码也是倒着念的。' },
+  c_noface: { img: 'jump_noface', title: '你开了门', line: '它没有脸。<br>它只会重复你说过的话。', tip: '提示：……这个真的需要提示吗？' },
+  missed_a: { missed: true, img: 'a_jump', title: '你没有开门', line: '周小满在门口等了很久，最后转身走进了楼梯间。<br>走廊的灯灭了。只剩下它。', tip: '提示：姓名、工号、提取码、餐品、工牌、敲门声全都对得上的，才是她。' },
+  missed_b: { missed: true, img: 'b_jump_hang', title: '你没有开门', line: '刘大强在门口站了很久，最后骂了一句，下楼了。<br>楼梯间里，有什么东西跟了上去。', tip: '提示：车牌、尾号、提取码、备注、工牌全都对得上的，才是他。' },
+  missed_c: { missed: true, img: 'jump_smile', title: '你没有开门', line: '陈默在门口站了四十一分钟。<br>和三年前一样。', tip: '提示：名字、工号、提取码、过期的工牌、三短一长，全都对得上的，才是他。' },
 };
 
-/* ---------- 9. 骑手聊天 ---------- */
-const inChat = () => S.view.app === 'food' && S.view.page === 'chat';
-function refreshChat() { if (inChat()) render(); }
-async function say(text, o = {}) {
-  S.chatTyping = true; refreshChat();
-  await sleep(o.fast ? 700 : Math.min(2600, 700 + text.length * 65));
-  S.chatTyping = false;
-  S.chat.push({ from: 'r', text, k: o.k });
-  A.msg();
-  if (!inChat()) {
-    S.badges.food = (S.badges.food || 0) + 1;
-    notify({ app: 'food', title: '陈默（骑手）', text: o.k ? '[敲门声] 点击收听' : text, go: 'food/chat' });
+/* ---------- 9. 短信（iOS 信息）：骑手与“陈” ---------- */
+function ensureThread(r) {
+  if (!S.sms[r.th]) S.sms[r.th] = { name: r.name, av: r.av, img: true, unread: 0, sub: '饱饱外卖 · 骑手隐私号', msgs: [] };
+  return S.sms[r.th];
+}
+const inThread = id => S.view.app === 'sms' && S.view.page === 't' && S.view.arg === id;
+function refreshThread(id) { if (inThread(id) || (S.view.app === 'sms' && !S.view.page)) render(); }
+function pushMsg(id, m, notifyText) {
+  const th = S.sms[id], ck = clockStr();
+  if (th.lastClock !== ck) { m.t = '今天 ' + ck; th.lastClock = ck; }
+  th.msgs.push(m);
+  S.smsOrder = [id, ...S.smsOrder.filter(x => x !== id)];
+  if (m.from !== 'm' && !inThread(id)) {
+    th.unread++; calcSms();
+    notify({ app: 'sms', title: th.name, text: notifyText || m.text, go: 'sms', thread: id });
     refreshIf('home');
   }
-  refreshChat();
+  refreshThread(id);
+}
+function smsPush(id, text) { pushMsg(id, { from: 'r', text }); }
+async function say(text, o = {}) {
+  const r = o.r ? RIDERS[o.r] : rider(); ensureThread(r);
+  S.typing = r.th; refreshThread(r.th);
+  await sleep(o.fast ? 700 : Math.min(2600, 700 + text.length * 65));
+  S.typing = null;
+  pushMsg(r.th, { from: 'r', text, k: o.k }, o.k ? '[语音] 敲门声 0:04' : text);
+  A.msg();
   await sleep(o.after ?? 450);
 }
-async function ask(opts) {
-  S.chatChoices = opts; refreshChat();
+async function chenSay(text, o = {}) {
+  S.typing = 'unknown'; refreshThread('unknown');
+  await sleep(o.fast ? 600 : Math.min(2400, 600 + text.length * 60));
+  S.typing = null;
+  pushMsg('unknown', { from: 'r', text }); A.msg();
+  await sleep(400);
+}
+async function ask(opts, o = {}) {
+  const r = o.r ? RIDERS[o.r] : rider(); ensureThread(r);
+  S.chatChoices = opts; S.chatThread = r.th; refreshThread(r.th);
   let i;
   for (;;) {
-    const r = await race(25000, 'chatChoice');
-    if (r !== 'timeout') { i = r; break; }
-    if (!inChat()) notify({ app: 'food', title: '陈默（骑手）', text: '（在等你回复）', go: 'food/chat' });
+    const res = await race(25000, 'chatChoice');
+    if (res !== 'timeout') { i = res; break; }
+    if (!inThread(r.th)) notify({ app: 'sms', title: r.name, text: '（在等你回复）', go: 'sms', thread: r.th });
   }
-  S.chat.push({ from: 'm', text: opts[i] }); S.chatChoices = null; A.send(); refreshChat();
+  S.chatChoices = null; S.chatThread = null;
+  pushMsg(r.th, { from: 'm', text: opts[i] }); A.send();
   await sleep(600);
   return i;
 }
-function setOrder(p) { Object.assign(S.order, p); if (S.view.app === 'food' && (S.view.page === 'order')) render(); }
+function setOrder(p) { if (!S.order) return; Object.assign(S.order, p); if (S.view.app === 'food' && S.view.page === 'order') render(); }
 async function flashOrder(ms, refreshOnce) {
   setOrder({ mode: 'flash', flashEnd: Date.now() + ms, flashLen: ms });
   await sleep(ms);
@@ -1130,13 +1279,6 @@ async function flashOrder(ms, refreshOnce) {
   setOrder({ mode: 'error', flashEnd: 0 });
 }
 function addNote(title, body) { S.notes.unshift({ id: 'n' + S.notes.length, title, body, paper: true }); S.badges.notes = (S.badges.notes || 0) + 1; }
-function smsPush(id, text) {
-  const th = S.sms[id];
-  th.msgs.push({ t: '今天 ' + clockStr(), text }); th.unread++;
-  S.smsOrder = [id, ...S.smsOrder.filter(x => x !== id)]; calcSms();
-  notify({ app: 'sms', title: th.name, text, go: 'sms', thread: id });
-  if (S.view.app === 'sms' && S.view.page === 't' && S.view.arg === id) render(); else { refreshIf('sms'); refreshIf('home'); }
-}
 
 /* ---------- 10. 剧情演出 ---------- */
 function tap(el) { return new Promise(res => setTimeout(() => el.addEventListener('click', () => res(), { once: true }), 450)); }
@@ -1165,11 +1307,10 @@ async function receipt(front, back) {
   await btnClick('#rcb');
   hideOverlay(); S.lock = false; hb(true);
 }
-function receiptFront(n) {
-  const o = S.order;
+function receiptFront(o) {
   const rows = o.items.map(i => `<div class="rr"><span>${esc(i.name)} x${i.qty}</span><span>${(i.price * i.qty).toFixed(2)}</span></div>`).join('');
-  return `<h3>饱饱外卖</h3><div style="text-align:center">#${n === 1 ? '27' : '1404'} ${esc(o.shop)}</div><div class="dl"></div>
-    <div>下单：${o.time}</div><div>送至：青禾公寓14栋1404</div><div>骑手：陈默</div><div class="dl"></div>${rows}<div class="dl"></div>
+  return `<h3>饱饱外卖</h3><div style="text-align:center">#${['', '27', '61', '1404'][o.n]} ${esc(o.shop)}</div><div class="dl"></div>
+    <div>下单：${o.time}</div><div>送至：青禾公寓14栋1404</div><div>骑手：${rider(o).name}</div><div class="dl"></div>${rows}<div class="dl"></div>
     <div>备注：${esc(o.note)}</div><div class="dl"></div><div style="text-align:center;font-size:11px">—— 饱饱安心送 · 深夜请勿随意开门 ——</div>`;
 }
 async function card(t, s) {
@@ -1192,7 +1333,7 @@ async function jumpscare(img, o = {}) {
 async function die(d) {
   S.stats.wrong++;
   S.cam.waiting = false; closeModal();
-  if (d === DEATH.missed) { A.knock('bang', 1.6); await delay(900); }
+  if (d.missed) { A.knock('bang', 1.6); await delay(900); }
   else { A.door(); await delay(800); }
   A.silence(true);
   await jumpscare(d.img);
@@ -1227,31 +1368,49 @@ async function videoCallScare() {
   }
 }
 
-/* ---------- 11. 章节 ---------- */
+/* ---------- 11. 章节：一晚三单，三位骑手，一个一个来 ---------- */
 const CH = {};
 function startChapter(name, retry) {
   abortAll();
   hideOverlay(); closeModal(); $('#banner').classList.remove('on');
   S.lock = false; hb(true);
   S.ch = name;
-  const c = S.cam; c.v = null; c.log = []; c.waiting = false; c.deadline = 0; c.token++; c.busy = false;
+  camReset(null);
   A.heart(false); A.ring(false); A.silence(false);
   popsReset(name);
   CH[name](!!retry).catch(e => { if (!(e instanceof Abort)) console.error(e); });
 }
+function mkIds() {
+  S.id = { a: { work: code4() }, b: { plate: pick([...'BCDEFGHJKLMN']) + code4(), tail: code4() }, c: { work: code4() } };
+}
+function mkOrder(n) {
+  const L = S.lastOrder;
+  return {
+    n, rider: ['', 'a', 'b', 'c'][n], shopId: L.shopId, shop: SHOPS[L.shopId].name, items: L.items, note: L.note, total: L.total,
+    time: ['', '2026-12-08 00:16', '2026-12-08 01:42', '2026-12-08 03:33'][n],
+    no: ['', '2026120800161404', '2026120801422731', '2023120803331404'][n],
+    mode: 'normal', status: n === 3 ? 3 : 0, code: code4(), t: 0, t3: 0.05,
+  };
+}
+async function orderPhase(shops, obj) {
+  S.openShops = shops; S.canOrder = true; S.cart = {}; S.shopId = null;
+  setObj(obj);
+  await waitEv('ordered');
+}
 
 CH.intro = async () => {
-  S.workId = code4(); S.codes = { 1: code4(), 2: code4(), 3: code4() };
+  mkIds(); S.orders = {};
   console.log('%c青禾公寓 1404', 'color:#ff8a00;font-size:16px');
-  console.log(`%c如果你在看这里——他的工号是 ${S.workId}。别告诉它。`, 'color:#888');
+  console.log(`%c如果你在看这里——周小满的工号是 ${S.id.a.work}。别告诉它。`, 'color:#888');
   S.clock = 13; S.battery = 33; S.objective = '点一份夜宵，然后早点睡';
+  S.canOrder = true; S.openShops = ['mlt', 'fc', 'ap']; S.note = MEMOS[0];
   S.lockNotifs = [{ app: 'sys', title: '温馨提示', text: '本游戏含突然惊吓、尖叫音效与闪烁画面，建议戴上耳机。可在【设置】中减弱闪烁。', time: '现在' }];
   S.view = { app: 'lock' }; render();
   A.tension(0.05);
   await sleep(1500);
   pushLock({ app: 'sms', thread: 'wuye', title: '青禾物业', text: '【青禾物业】今晚0:00-6:00楼道监控维护，期间猫眼录像可能异常，敬请谅解。', time: '23:58' });
   await sleep(1300);
-  pushLock({ app: 'sms', thread: 'wang', title: '房东 王姐', text: '1404的，最近半夜有人冒充外卖员敲门，你一个人住，别乱开门啊', time: '00:05' });
+  pushLock({ app: 'sms', thread: 'wang', title: '房东 王姐', text: '1404的，最近半夜有人冒充外卖员敲门。物业的《深夜收餐守则》我拍给你了，在便签里。', time: '00:05' });
   await sleep(1300);
   pushLock({ app: 'food', title: '饱饱外卖', text: '深夜饿了吗？¥14.04 夜宵券将在 00:30 过期，点一份热乎的吧～', time: '00:12' });
   await waitView(() => S.view.app !== 'lock', 'unlock');
@@ -1263,21 +1422,23 @@ CH.intro = async () => {
   probeReal().catch(() => {});
   if (loc === 2) toast('已为你定位到收货地址：青禾公寓');
   await waitEv('ordered');
+  S.orders[1] = mkOrder(1);
   startChapter('c1');
 };
 
 CH.c1 = async retry => {
-  if (retry) { S.codes[1] = code4(); S.workId = code4(); }
-  S.chat = []; S.chatChoices = null; S.chatTyping = false; S.badges.food = 0;
-  S.order = { ch: 1, no: '202612080016' + '1404', mode: 'normal', status: 0, shop: SHOPS[S.shopId].name, items: S.order1, note: S.note, time: '2026-12-08 00:16', total: S.orderTotal || 0 };
-  S.clock = 16; S.battery = 31; S.objective = '等外卖送到（可以和骑手聊几句）';
+  let o = S.orders[1] || (S.orders[1] = mkOrder(1));
+  if (retry) Object.assign(o, { code: code4(), mode: 'normal', status: 0, t: 0 });
+  S.order = o; S.canOrder = false; S.chatChoices = null; S.typing = null;
+  const th = ensureThread(RIDERS.a); if (retry) { th.msgs = []; th.lastClock = ''; }
+  S.clock = 16; S.battery = 31; S.objective = '等外卖送到（骑手会发短信给你）';
   A.tension(0.1);
   if (retry) await card('第 一 单', '00:16 · 再来一次');
   go('food', 'order');
   await sleep(500);
   if (!S.flags.safeTip) {
     S.flags.safeTip = true;
-    await modal('🛡 饱饱安心送 · 深夜防冒充', '凌晨订单已开启防冒充核验。<br>骑手到门口时，请在【猫眼】App 里向他<b>提问</b>，核对：<br>· 骑手<b>姓名</b>、<b>工号</b><br>· 订单<b>核验码</b>、你点的<b>餐品</b><br>全部一致再开门。<br><br><span style="color:#888">深夜网络不稳定，订单信息可能随时无法查看，<b style="color:#ff8c80">请提前记住</b>。</span>', '记住了');
+    await modal('🛡 饱饱安心送 · 深夜防冒充', '凌晨订单已开启防冒充核验。骑手到门口时，请用【猫眼】核对：<br>· 向门外的人<b>提问</b>（每单要问的不一样）<br>· 请他<b>出示电子工牌</b>，逐项比对<br>· 打开<b>补光灯</b>，看清门外的“全部”<br>· <b>放大</b>画面检查细节<br>全部一致，再开门。<br><br><span style="color:#888">深夜网络不稳定，订单信息可能随时无法查看，<b style="color:#ff8c80">请提前记住骑手信息和提取码</b>。便签里还有一份物业的《深夜收餐守则》。</span>', '记住了');
   }
   if (!S.flags.notifAsk) {
     S.flags.notifAsk = true;
@@ -1285,210 +1446,224 @@ CH.c1 = async retry => {
     const nr = await iosAlert('“饱饱外卖”想给你发送通知', '通知可能包括提醒、声音和图标标记。开启后可及时收到骑手的配送状态。', ['不允许', '允许'], 1);
     if (nr === 1) askNotify();
   }
-  await sleep(4000); setOrder({ status: 1 });
-  await sleep(4000); setOrder({ status: 2 });
-  await say('您好，我是饱饱骑手陈默，餐已经取到了，马上给您送过去。');
+  await sleep(2500); setOrder({ status: 1 });
+  await sleep(2500); setOrder({ status: 2 });
+  await say(`你好～我是饱饱骑手周小满，${o.shop.split(' ')[0]}已经取到啦，马上给你送过去！`);
   let c = await ask(['好的，辛苦了', '大概多久到？']);
-  await say(c ? '二十分钟左右。这么晚还没睡啊。' : '不辛苦。这么晚还没睡啊。');
+  await say(c ? '二十分钟左右～这么晚还没睡呀。' : '不辛苦～这么晚还没睡呀。');
   c = await ask(['饿醒了', '睡不着']);
-  await say(c ? '……我也是。' : '那等着，热乎的。');
+  await say(c ? '我也是，夜班习惯了。' : '那等着，热乎的！');
   setOrder({ status: 3 }); S.clock = Math.max(S.clock, 27);
-  await sleep(7000);
-  await say('你们青禾公寓……是14楼对吧？');
+  await sleep(4000);
+  await say('你是青禾公寓14楼吧？');
   await ask(['对，1404']);
   await say('……好。');
-  await sleep(1500);
+  await sleep(1200);
   await say('电梯停在14楼一直不动，我走楼梯上来。');
-  await say('到了我会敲门。三短一长，像这样——');
-  await say('咚 咚 咚 —— 咚（点我收听）', { k: 'real' });
+  await say('到了我会敲门：两下，停一下，再两下。像这样——');
+  await say('咚咚 —— 咚咚', { k: 'twotwo' });
   c = await ask(['记住了', '为什么要这样敲？']);
-  if (c) { await say('这样你就知道是我。'); await say('这栋楼里，敲门的……不一定都是我。'); }
-  else await say('嗯。别人敲的，不算。');
-  setOrder({ status: 4 }); setObj('等骑手敲门');
-  await sleep(10000);
+  if (c) { await say('站长教的。说这栋楼……要让住户听得出是谁。'); await say('别人敲的，不算哦。'); }
+  else await say('嗯！别人敲的，不算哦。');
+  setOrder({ status: 4 }); setObj('等周小满敲门（两下，停，再两下）');
+  await sleep(6000);
   S.clock = Math.max(S.clock, 39);
   setOrder({ mode: 'error' }); A.glitch();
   notify({ app: 'food', title: '饱饱外卖', text: '网络异常：订单信息暂时无法加载（ERR_1404）', go: 'food/order' });
   await sleep(2500);
   setObj('有人敲门。去【猫眼】看看是谁');
   A.tension(0.3);
-  const r = await doorCheck(V('c1real'));
-  if (r !== 'ok') await die(DEATH.missed);
-  A.door(); S.cam.v = null; S.cam.log = []; refreshIf('cam');
-  await scene('rider_close', [
+  const res = await doorCheck(V('a_real'));
+  if (res !== 'ok') await die(DEATH.missed_a);
+  A.door(); clearCam();
+  await scene('a_close', [
     '门开了一条缝。湿冷的风灌进来。',
-    '陈默站在门口，雨衣还在往下滴水。',
-    '他把袋子递给你。指尖碰到你的手——冰凉。',
-    '他回头看了一眼走廊尽头，压低声音：',
+    '周小满站在门口，眼镜上全是雾气，雨衣还在往下滴水。',
+    '她把袋子塞给你，手指冰凉。',
+    '「刚才楼梯间里……有人跟在我后面上来。」',
+    '「穿得跟我一模一样。」',
     '「今晚，别再给任何人开门。」',
     '门关上了。袋子里，除了餐，还有一张小票。',
   ]);
   setOrder({ status: 5 });
-  S.chat.push({ from: 's', text: '—— 订单已送达 ——' });
-  const back1 = '它会学我的样子，\n学我的声音。\n\n可它学不全。\n\n—— 陈';
-  await receipt(receiptFront(1), back1);
-  addNote('小票背面', back1);
+  const back1 = '它会学送餐人的样子，\n学他们的声音。\n\n可它学不全。\n\n—— 陈';
+  await receipt(receiptFront(o), back1);
+  addNote('第一单 · 小票背面', back1);
   S.objective = '吃完，早点睡'; S.clock = Math.max(S.clock, 43); A.tension(0.15);
   go('home');
-  await sleep(8000);
-  /* 剧情固定的第二次敲门 */
+  await sleep(6000);
   A.tension(0.5);
-  const vf = V('c1fake');
+  const vf = V('a_fake');
   const pv = visit(vf);
-  (async () => { await sleep(5000); await say('我已经下楼了。', { fast: true }); await say('门口那个，不是我。', { fast: true }); })().catch(() => {});
+  (async () => {
+    await sleep(5000);
+    await say('我已经下楼了。', { fast: true });
+    await say('刚才在楼梯间……我看见我自己了。', { fast: true });
+    await say('门口那个，不是我！！', { fast: true });
+  })().catch(() => {});
   const r2 = await pv;
-  if (r2 === 'open') await die(DEATH.c1fake);
-  await camSay('……开门。', vf);
+  if (r2 === 'open') await die(DEATH.a_fake);
+  await camSay('……好冷啊。开门。', vf);
   A.knock('bang', 1.6); camShake(1600); await sleep(1700);
   await camSay('开门。开门。开门。开门。', vf);
   A.knock('bang', 2); camShake(1600); await sleep(1800);
-  S.cam.v = null; S.cam.log.push(hintLine('（敲门声停了。）')); refreshIf('cam');
+  S.cam.v = null; S.cam.log.push(hintLine('（敲门声停了。门缝下面，渗进来一滩黑水。）')); refreshIf('cam');
   A.silence(true);
   await sleep(2800);
-  await jumpscare('jump_face');
-  await card('第 二 单', '01:44');
+  await jumpscare('a_jump');
+  await card('第 二 单', '01:40');
   startChapter('c2');
 };
 
 CH.c2 = async retry => {
-  S.codes[2] = code4();
-  S.chat = [{ from: 's', text: '—— 新订单 #1404 · 阿婆夜粥 ——' }]; S.chatChoices = null; S.chatTyping = false; S.badges.food = 0;
-  S.order = { ch: 2, no: '2023120803331404', mode: 'pending', status: 3, shop: '阿婆夜粥', items: [{ name: '白粥', qty: 1, price: 0 }], note: '放门口，别敲门。', time: '2023-12-08 03:33' };
-  S.clock = 104; S.battery = 21; A.tension(0.25);
-  S.objective = '查看那笔不是你下的订单';
-  if (retry) { await card('第 二 单', '01:44 · 再来一次'); go('home'); }
-  else {
-    S.view = { app: 'boot' }; render(); await sleep(2800);
+  const other = S.orders[1].shopId === 'mlt' ? 'fc' : 'mlt';
+  S.chatChoices = null; S.typing = null;
+  S.clock = Math.max(S.clock, 100); S.battery = Math.min(S.battery, 24); A.tension(0.25);
+  if (!S.orders[2]) {
     if (!S.flags.c2sms) {
       S.flags.c2sms = true;
-      WANG2.forEach((t, i) => S.sms.wang.msgs.push({ t: `今天 01:${40 + Math.floor(i / 2)}`, text: t }));
-      S.sms.wang.unread += WANG2.length; S.smsOrder = ['wang', ...S.smsOrder.filter(x => x !== 'wang')]; calcSms();
+      const w = S.sms.wang; w.msgs.push(...WANG2.map((text, i) => ({ from: 'r', text, t: i ? undefined : '今天 01:38' }))); w.unread += WANG2.length;
+      S.smsOrder = ['wang', ...S.smsOrder.filter(x => x !== 'wang')]; calcSms();
     }
     S.lockNotifs = [
-      { app: 'food', title: '饱饱外卖', text: '您预订的订单 #1404 已开始配送：阿婆夜粥 · 白粥 ×1', time: '01:44' },
-      { app: 'sms', thread: 'wang', title: '房东 王姐', text: '睡了没？跟你说个事，你别害怕……', time: '01:41' },
+      { app: 'food', title: '饱饱外卖', text: `睡不着？${SHOPS[other].name} 还在营业，凌晨下单立减 5 元`, time: '01:40' },
+      { app: 'sms', thread: 'wang', title: '房东 王姐', text: '睡了没？跟你说个事，你别害怕……', time: '01:38' },
     ];
     S.view = { app: 'lock' }; render(); A.ding(); vib(100);
     await waitView(() => S.view.app !== 'lock', 'unlock');
-  }
-  await waitView(() => S.view.app === 'food' && S.view.page === 'order', 'orderViewed');
+    S.note = MEMOS2[0];
+    await orderPhase([other, 'ap'], `肚子还是饿。再点一单（${SHOPS[other].name.split(' ')[0]}）`);
+    S.orders[2] = mkOrder(2);
+  } else if (retry) Object.assign(S.orders[2], { code: code4(), mode: 'normal', status: 0, t: 0 });
+  const o = S.order = S.orders[2]; S.canOrder = false;
+  const th = ensureThread(RIDERS.b); if (retry) { th.msgs = []; th.lastClock = ''; }
+  if (retry) await card('第 二 单', '01:42 · 再来一次');
+  go('food', 'order');
+  setObj('等第二单送到（这次是另一位骑手）');
+  await sleep(2000); setOrder({ status: 1 });
+  await sleep(2000); setOrder({ status: 2 });
+  await say(`饱饱骑手刘大强。${o.shop.split(' ')[0]}取了，这就送。`);
+  let c = await ask(['麻烦了', '大概多久？']);
+  await say(c ? '二十来分钟。' : '应该的。');
+  await say('青禾公寓……14楼，1404？');
+  await ask(['对']);
+  await say('……那栋楼，夜里我们一般不接。');
+  await say(`算了。我车牌 青A·${S.id.b.plate}，到了你从猫眼问我。`);
+  await say('敲门我就三下，重的。');
+  await say('咚 —— 咚 —— 咚', { k: 'heavy3' });
+  await say(`你备注写的「${o.note}」，我记着呢。`);
+  setOrder({ status: 3 }); S.clock = Math.max(S.clock, 108);
+  await sleep(2500);
+  setOrder({ mode: 'pending' });
+  notify({ app: 'food', title: '饱饱外卖', text: '订单数据异常，即将无法查看，请尽快确认骑手信息', go: 'food/order' });
+  setObj('订单信息要坏了，快去看一眼');
+  for (let k = 0; k < 6 && !(S.view.app === 'food' && S.view.page === 'order'); k++) await race(5000, 'orderViewed');
   await flashOrder(8000, true);
-  await sleep(1500);
-  setObj('和骑手聊聊');
-  await say('又是这一单。');
-  await say('三年了。每年的今晚，它都会被重新派出来。');
-  await ask(['你是谁？', '你是……陈默？']);
-  await say('我是陈默。来送粥的。');
-  await say('三年前的今晚，这碗粥，我也送到了你门口。');
-  await say('备注写着“别敲门”。我就没敲，一直站着等。');
-  await say('等着等着，楼道的灯灭了。');
-  await ask(['然后呢？']);
-  await say('然后……我就一直在这栋楼里，送这一单。');
   if (!S.flags.bedDone) {
     await sleep(1500);
-    if (!S.album.find(x => x.id === 'bed')) S.album.unshift({ id: 'bed', img: 'jump_bed', label: '', time: '今天 01:52', dark: true, isNew: true });
+    if (!S.album.find(x => x.id === 'bed')) S.album.unshift({ id: 'bed', img: 'jump_bed2', label: '', time: '今天 01:52', dark: true, isNew: true });
     S.badges.album = 1; refreshIf('home'); refreshIf('album');
     notify({ app: 'album', title: '相册', text: '新增 1 张照片 · 拍摄于 01:52 · 拍摄设备：本机', go: 'album' });
-    await sleep(1200);
-    await say('你先去看看相册。');
-    await say('它刚刚……拍了点东西。');
+    await sleep(1500);
+    await chenSay('你相册里多了一张照片。', { fast: true });
+    await chenSay('看一眼。别怕。');
     setObj('打开相册里那张新照片');
     await waitView(() => S.view.app === 'album' && S.view.page === 'p' && S.view.arg === 'bed', 'photoOpen');
     A.silence(true);
     await sleep(1000);
-    await jumpscare('jump_bed');
+    await jumpscare('jump_bed2');
     S.flags.bedDone = true;
     const ph = S.album.find(x => x.id === 'bed'); if (ph) { ph.broken = true; ph.isNew = false; }
     refreshIf('album');
-    await say('别怕。');
-    await say('那是它想让你看到的。它想让你慌，想让你跑出门。');
-    await say('它进不来。除非你自己开门。');
+    await chenSay('那是它想让你看到的。');
+    await chenSay('它想让你慌，想让你跑出门。');
+    await chenSay('它进不来。除非你自己开门。');
+    await chenSay('今晚来送餐的人，每一个你都要记住。');
   }
   if (!S.flags.c2login) {
     S.flags.c2login = true;
     await sleep(1500);
     smsPush('wuye', loginAlert());
     await sleep(3500);
-    await say('……刚才那条短信，你看到了吗？');
-    await say('它在找的，不只是1404。');
+    await chenSay('……刚才那条，你看到了吗？它在找的，不只是1404。');
   }
-  setObj('等陈默敲门。只给真正的他开门');
-  await say('我在上楼了。我还是会三短一长地敲。');
-  await say('但是……它也在听。');
-  await ask(['那我怎么认出你？']);
-  await say('看我。问我。');
-  await say('它学不全。');
-  await say('我的工号，你还记得吧？');
-  const c = await ask(['记得', '……好像不太记得']);
-  await say(c ? '……那就多问几句。别急着开门。' : '那就好。');
+  await say('我到楼下了。楼道灯一直在闪。');
+  await say('我上来了。');
+  setOrder({ status: 4 }); setObj('等刘大强敲门（三下，很重）');
   A.tension(0.45);
-  await sleep(6000);
-  S.clock = Math.max(S.clock, 133);
-  let v = V('c2red'), r = await doorCheck(v);
-  if (r === 'dead') await die(DEATH.c2red);
-  await fakeLeave(v, r);
-  await say('刚才那个，不是我。', { fast: true });
-  await sleep(6000);
-  await say('我到14楼了。', { fast: true });
-  await sleep(3000);
-  S.clock = Math.max(S.clock, 141);
-  v = V('c2shadow'); r = await doorCheck(v);
-  if (r === 'dead') await die(DEATH.c2shadow);
-  await fakeLeave(v, r);
-  await say('……那个是影子。', { fast: true });
-  await say('它学会我敲门了。', { fast: true });
-  await sleep(7000);
-  S.clock = Math.max(S.clock, 150);
-  v = V('c2real'); r = await doorCheck(v);
-  if (r !== 'ok') await die(DEATH.missed);
-  A.door(); S.cam.v = null; S.cam.log = []; refreshIf('cam'); A.tension(0.2);
-  await scene('rider_close', [
+  await sleep(3500); S.clock = Math.max(S.clock, 121);
+  let v = V('b_neck'), res = await doorCheck(v);
+  if (res === 'dead') await die(DEATH.b_neck);
+  await fakeLeave(v, res);
+  await say('刚才敲门的不是我，我还在13楼。', { fast: true });
+  await say('楼梯间里……有个人一直往上走。脖子很长。', { fast: true });
+  await sleep(4000); S.clock = Math.max(S.clock, 126);
+  v = V('b_shadow'); res = await doorCheck(v);
+  if (res === 'dead') await die(DEATH.b_shadow);
+  await fakeLeave(v, res);
+  await say('……楼梯口有个影子，围着跟我一样的围巾。', { fast: true });
+  await say('这次真是我了。', { fast: true });
+  await sleep(3500); S.clock = Math.max(S.clock, 131);
+  v = V('b_real'); res = await doorCheck(v);
+  if (res !== 'ok') await die(DEATH.missed_b);
+  A.door(); clearCam(); A.tension(0.2);
+  await scene('b_close', [
     '门开了。',
-    '陈默站在门口，雨衣还在滴水。他好像比刚才更淡了一点。',
-    '他把粥递给你。碗是温的。',
-    '「刚才那两个，你都没开门。」他像是松了一口气。',
-    '「最后一次，它会变得更像我。」',
-    '「它学我，像照镜子一样。」',
-    '「记住你在猫眼里看到的我。」',
-    '门关上了。粥的袋子上，贴着一张便签。',
+    '刘大强站在门口，喘着粗气，红围巾上沾着水。',
+    '他把袋子递给你，回头看了一眼楼梯间。',
+    '「刚才那两个……你都没开门吧？」',
+    '「好。」',
+    '「楼下有个穿我们衣服的人，一直在念：1404。」',
+    '「我得走了。你……保重。」',
+    '门关上了。袋子底下压着一张小票。',
   ]);
-  setOrder({ status: 5, mode: 'error' });
-  S.chat.push({ from: 's', text: '—— 订单 #1404 状态：待签收 ——' });
-  const back2 = '它学会了敲门，\n也偷听了数字。\n\n最后，看清我在画面里的样子。\n它会弄反。\n\n—— 陈';
-  await receipt(receiptFront(2), back2);
-  addNote('袋子上的便签', back2);
+  setOrder({ status: 5 });
+  const back2 = '第三单，是我。\n\n只有我送到了，\n它们才会走。\n\n今晚来过的每一个人，\n都要记住。\n—— 陈';
+  await receipt(receiptFront(o), back2);
+  addNote('第二单 · 小票背面', back2);
   await card('第 三 单', '03:33');
   startChapter('c3');
 };
 
 CH.c3 = async retry => {
-  S.codes[3] = code4();
-  S.chat = [{ from: 's', text: '—— 订单 #1404 · 待签收 ——' }]; S.chatChoices = null; S.chatTyping = false; S.badges.food = 0;
-  S.order = { ch: 3, no: '2023120803331404', mode: 'pending', status: 5, shop: '阿婆夜粥', items: [{ name: '白粥', qty: 1, price: 0 }], note: '放门口，别敲门。', time: '2023-12-08 03:33' };
-  S.clock = 213; S.battery = 9; A.tension(0.35);
-  S.objective = '查看订单 #1404';
+  S.chatChoices = null; S.typing = null;
+  S.clock = Math.max(S.clock, 213); S.battery = Math.min(S.battery, 11); A.tension(0.35);
+  if (!S.orders[3]) {
+    go('home');
+    await sleep(1200);
+    notify({ app: 'food', title: '饱饱外卖', text: '阿婆夜粥 已为你开放预订 · 仅限 #1404', go: 'food' });
+    if (!S.flags.c3sms) {
+      S.flags.c3sms = true;
+      await sleep(2500);
+      await chenSay(`你那边现在是 ${realHHMM()} 吧。`, { fast: true });
+      await chenSay('我这边，一直是 03:47。', { fast: true });
+      await chenSay('点一碗阿婆的粥。最后一单，我来送。');
+    }
+    await orderPhase(['ap'], '点一碗阿婆夜粥。最后一单，陈默会送来');
+    S.orders[3] = mkOrder(3);
+  } else if (retry) Object.assign(S.orders[3], { code: code4(), status: 3, t3: 0.05, mode: 'normal' });
+  const o = S.order = S.orders[3]; S.canOrder = false;
+  const th = ensureThread(RIDERS.c); if (retry) { th.msgs = []; th.lastClock = ''; }
   if (retry) await card('第 三 单', '03:33 · 再来一次');
-  go('home');
-  await sleep(1500);
-  notify({ app: 'food', title: '饱饱外卖', text: '订单 #1404 状态更新：待签收（已超时 1096 天）', go: 'food/order' });
-  if (!S.flags.c3sms) {
-    S.flags.c3sms = true;
-    await sleep(2500);
-    smsPush('unknown', `你那边现在是 ${realHHMM()} 吧。`);
-    await sleep(2200);
-    smsPush('unknown', '我这边，一直是 03:47。');
-  }
-  await waitView(() => S.view.app === 'food' && S.view.page === 'order', 'orderViewed');
-  await flashOrder(7000, false);
-  await sleep(1200);
-  setObj('和骑手聊聊');
-  await say('最后一趟了。');
-  await say('天亮之前，这一单必须有人签收。');
-  await say('签收的时候要核对。你得……记得我。');
-  await ask(['我记得你。', '核对什么？']);
-  await say('那天晚上，没有人记得我来过。');
-  await say('它会一次来好几个。都长得像我，都会敲对门。');
-  await say('这次的核验码，别告诉它。');
+  go('food', 'order');
+  setObj('记住陈默的工号和提取码');
+  await sleep(2500);
+  await flashOrder(8000, false);
+  await sleep(1000);
+  setObj('陈默发来了短信');
+  await say('是我。陈默。');
+  await say('这一单，我来送。');
+  const c = await ask(['你是……？', '三年前那个骑手？']);
+  await say(c ? '嗯。三年前的今晚，我也送过一碗粥到1404。' : '三年前的今晚，我送过一碗粥到1404。');
+  await say('备注写着“别敲门”。我就没敲，一直站着等。');
+  await say('等了四十一分钟。等着等着，楼道的灯灭了。');
+  await ask(['然后呢？']);
+  await say('然后，它学会了我的样子。');
+  await say('今晚来敲你门的那些，都是它。它学每一个来送餐的人。');
+  await say('这一次，它会学我。');
+  await say('记住：我的工牌三年前就过期了。拿着新工牌来的，都不是我。');
+  await say('我敲门是三短一长。');
+  await say('咚咚咚 —— 咚', { k: 'real' });
   if (!S.flags.floodDone) {
     await sleep(2500);
     setOrder({ addr: newAddr(), mode: 'moved', t3: 0.05 });
@@ -1504,10 +1679,10 @@ CH.c3 = async retry => {
     refreshIf('cam');
     await say('别管那些窗口。关不掉的。');
     await say('它想让你慌，想让你分心。只要你不开门，它就进不来。');
-  } else if (!S.order.addr) Object.assign(S.order, { addr: newAddr(), mode: 'moved', t3: 0.05 });
+  } else if (!o.addr) Object.assign(o, { addr: newAddr(), mode: 'moved', t3: 0.05 });
   setObj('天亮前，只给真正的陈默开门');
   A.tension(0.6);
-  const seq = ['c3smile', 'c3mirror', 'c3noface', 'c3real'];
+  const seq = ['c_smile', 'c_mirror', 'c_noface', 'c_real'];
   const times = [221, 226, 232, 239];
   for (let i = 0; i < seq.length; i++) {
     if (i === 2 && !S.flags.callDone) {
@@ -1520,30 +1695,31 @@ CH.c3 = async retry => {
     await sleep(i ? 3500 : 5000);
     S.clock = Math.max(S.clock, times[i]);
     const v = V(seq[i]);
-    const r = await doorCheck(v, { timeout: v.real ? 30000 : 22000 });
+    const r = await doorCheck(v, { timeout: v.real ? 40000 : 30000 });
     if (r === 'dead') await die(DEATH[seq[i]]);
-    if (r === 'missed') await die(DEATH.missed);
+    if (r === 'missed') await die(DEATH.missed_c);
     if (r === 'ok') break;
     await fakeLeave(v, r);
   }
-  A.door(); S.cam.v = null; S.cam.log = []; refreshIf('cam'); A.tension(0.3);
+  A.door(); clearCam(); A.tension(0.3);
   await scene('rider_close', [
     '门开了。',
-    '陈默站在门口。这一次，他没有把袋子递给你。',
+    '陈默站在门口。雨衣还在滴水，他好像比刚才更淡了一点。',
+    '这一次，他没有把粥递给你。',
     '「订单 #1404。」',
     '「签收之前，要核对一下——」',
-    '「你还记得我吗？」',
+    '「今晚来过的每一个人，你还记得吗？」',
   ]);
   startChapter('c3sign');
 };
 
 function uniq4(right, gen) { const s = new Set([right]); let g = 0; while (s.size < 4 && g++ < 80) s.add(gen()); return [...s]; }
-function itemOpts() {
+function itemOpts(o) {
   const fmt = arr => arr.join('、');
-  const cur = S.order1.map(i => i.name + (i.qty > 1 ? ` ×${i.qty}` : ''));
-  const names = S.order1.map(i => i.name);
-  const others = SHOPS[S.shopId].items.map(i => i.name).filter(n => !names.includes(n));
-  const otherShop = SHOPS[S.shopId === 'mlt' ? 'fc' : 'mlt'].items.map(i => i.name);
+  const cur = o.items.map(i => i.name + (i.qty > 1 ? ` ×${i.qty}` : ''));
+  const names = o.items.map(i => i.name);
+  const others = SHOPS[o.shopId].items.map(i => i.name).filter(n => !names.includes(n));
+  const otherShop = SHOPS[o.shopId === 'mlt' ? 'fc' : 'mlt'].items.map(i => i.name);
   return uniq4(fmt(cur), () => {
     let arr = cur.slice(); const m = rnd(3);
     if (m === 0 && others.length) arr[rnd(arr.length)] = pick(others);
@@ -1553,14 +1729,14 @@ function itemOpts() {
   });
 }
 function buildQuiz() {
-  const W = S.workId;
+  const I = S.id, o1 = S.orders[1], o2 = S.orders[2];
   const raw = [
-    { q: '他叫什么名字？', opts: ['陈默', '陈墨', '程默', '陈漠'] },
-    { q: '他的工号是？', opts: uniq4(W, () => (Math.random() < 0.5 ? swapCode(W) : mutateCode(W))) },
-    { q: '他敲门的节奏是？（可以点 ▶ 试听）', opts: ['三短一长', '四下均匀', '一长三短', '两短两短'], knocks: ['real', 'even4', 'longfirst', 'twotwo'] },
-    { q: '在猫眼画面里，他的餐袋在哪一侧？', opts: ['画面左侧', '画面右侧'] },
-    { q: '你今晚第一单点了什么？', opts: itemOpts() },
-    { q: '三年前那张旧订单，备注写着？', opts: ['放门口，别敲门', '敲门，别放门口', '放门口，记得敲门', '别开门'] },
+    { q: '第一单的骑手叫什么？', opts: ['周小满', '周晓满', '邹小满', '周小曼'] },
+    { q: '第一单你点了什么？', opts: itemOpts(o1) },
+    { q: '第二单骑手的车牌号是？', opts: uniq4(I.b.plate, () => mutPlate(I.b.plate)).map(p => '青A·' + p) },
+    { q: '第二单你写的备注是？', opts: [o2.note, ...shuffle(MEMOS2.concat(MEMOS).filter(m => m !== o2.note))].slice(0, 4) },
+    { q: '陈默的工号是？', opts: uniq4(I.c.work, () => (Math.random() < 0.5 ? swapCode(I.c.work) : mutateCode(I.c.work))) },
+    { q: '陈默敲门的节奏是？（可以点 ▶ 试听）', opts: ['三短一长', '两下，停，再两下', '三下，很重', '五下，很急'], knocks: ['real', 'twotwo', 'heavy3', 'even5'] },
   ];
   const list = raw.map(x => {
     const idx = shuffle(x.opts.map((_, i) => i));
@@ -1569,7 +1745,7 @@ function buildQuiz() {
   return { list, i: 0, lives: 3, busy: false };
 }
 async function answer(i) {
-  const q = S.quiz; if (!q || q.busy) return;
+  const q = S.quiz; if (!q || q.busy || q.i >= q.list.length) return;
   q.busy = true;
   const cur = q.list[q.i], btn = document.querySelectorAll('.sg-opts button.a')[i];
   if (i === cur.a) { btn && btn.classList.add('right'); A.chime(); await delay(750); }
@@ -1583,7 +1759,8 @@ async function answer(i) {
   render();
 }
 CH.c3sign = async retry => {
-  S.clock = 245; S.quiz = buildQuiz(); A.tension(0.2);
+  S.order = S.orders[3];
+  S.clock = Math.max(S.clock, 245); S.quiz = buildQuiz(); A.tension(0.2);
   if (retry) await card('签 收', '04:05 · 再试一次');
   S.objective = '签收';
   go('sign'); A.heart(true);
@@ -1592,10 +1769,10 @@ CH.c3sign = async retry => {
   if (res === 'fail') {
     A.silence(true);
     await sleep(700);
-    await jumpscare('jump_face');
+    await jumpscare('jump_all');
     popsBad();
     S.lock = true; hb(false);
-    showOverlay('badend', `<div class="bi" style="background-image:url(${IMG('ending_bad')})"></div><div class="bt"><h2>坏结局 · 未签收</h2><p>你没能记住他。<br>门开着。楼道里站满了穿黄色雨衣的人。<br>他们都在等一个人签收。<br>现在，轮到你在门口等了。</p><p style="color:#ff6a5a;font-family:Consolas,monospace;font-size:13px;margin-top:10px">下一单送至：${esc(addrShort())}<br>你那边：${realDT()}</p><button data-act="retry">再试一次签收</button><button data-act="restartAll">从头开始</button></div>`);
+    showOverlay('badend', `<div class="bi" style="background-image:url(${IMG('ending_bad')})"></div><div class="bt"><h2>坏结局 · 未签收</h2><p>你没能记住他们。<br>门开着。楼道里站满了穿黄色雨衣的人。<br>他们都在等一个人签收。<br>现在，轮到你在门口等了。</p><p style="color:#ff6a5a;font-family:Consolas,monospace;font-size:13px;margin-top:10px">下一单送至：${esc(addrShort())}<br>你那边：${realDT()}</p><button data-act="retry">再试一次签收</button><button data-act="restartAll">从头开始</button></div>`);
     await waitEv('__never__');
   }
   await goodEnding();
@@ -1611,12 +1788,13 @@ async function goodEnding() {
     '楼道的灯，一盏一盏亮了起来。',
     '陈默笑了一下。这是你第一次看见他笑。',
     '「谢谢你。」',
-    '「三年了，终于有人记得我来过。」',
+    '「三年了，终于有人记得每一个来过的人。」',
     '你眨了一下眼。',
     '门口只剩下一碗温热的白粥，和一顶黄色的头盔。',
     '06:00。天亮了。',
   ]);
-  S.chat.push({ from: 'r', text: '粥趁热吃。' }, { from: 'r', text: '谢谢你记得我。' }, { from: 's', text: '—— 骑手已离开 ——' });
+  pushMsg('rc', { from: 'r', text: '粥趁热吃。' });
+  pushMsg('rc', { from: 'r', text: '替我谢谢周小满和刘大强。他们今晚也都平安。' });
   setOrder({ mode: 'normal', status: 6 });
   S.objective = '给骑手一个评价';
   go('rate'); hb(false);
@@ -1628,9 +1806,10 @@ function showEnding() {
   document.title = '订单已送达 · 陈默';
   S.ch = 'end'; S.lock = true; hb(false);
   popsReset('end');
-  showOverlay('ending', `<div class="sub">THE END</div><h1>备注：别开门</h1><div class="sub">—— 订单 #1404 已完成 ——</div>
+  showOverlay('ending', `<div class="sub">THE END</div><h1>备注：别开门</h1><div class="sub">—— 今晚的三单，全部送达 ——</div>
     <div class="stat">游玩时长 <b>${m} 分 ${pad(s)} 秒</b><br>被吓到 <b>${S.stats.scares}</b> 次<br>开错门 <b>${S.stats.wrong}</b> 次<br>签收核对答错 <b>${S.stats.quizWrong}</b> 题</div>
-    <div style="font-size:13px;color:#aaa;line-height:1.9;margin-bottom:10px">你那边现在是 <b style="color:#ffcf7a;font-weight:400">${realDT()}</b>${hasPlace() ? '，' + esc(place(true)) : ''}。<br>天亮了吗？</div><div style="font-size:13px;color:#777;line-height:1.9">他敲门总是三短一长，怕吓着人家。<br>谢谢你记得他。</div>
+    <div style="font-size:13px;color:#aaa;line-height:1.9;margin-bottom:10px">你那边现在是 <b style="color:#ffcf7a;font-weight:400">${realDT()}</b>${hasPlace() ? '，' + esc(place(true)) : ''}。<br>天亮了吗？</div>
+    <div style="font-size:13px;color:#777;line-height:1.9">周小满敲门两下，停，再两下。<br>刘大强敲三下，很重。<br>陈默敲门总是三短一长，怕吓着人家。</div>
     <button data-act="restartAll">再点一次外卖</button>`);
 }
 
@@ -1751,7 +1930,7 @@ async function popFlood() {
   await sleep(700);
   A.silence(true); await sleep(700);
   POPS.mode = 'jump';
-  await jumpscare('jump_face');
+  await jumpscare('jump_all');
   clearPops();
   POPS.mode = 'persist';
   showWatcher(); startPeriodic();
@@ -1877,7 +2056,7 @@ addEventListener('beforeunload', e => {
 });
 
 /* ---------- 12. 启动 ---------- */
-const PRELOAD = ['rider_real', 'corridor_empty', 'corridor_shadow', 'fake_smile', 'fake_noface', 'fake_red', 'rider_close', 'jump_face', 'jump_rider', 'jump_bed', 'food_malatang', 'food_chicken', 'food_congee', 'news', 'ending_good', 'ending_bad', 'avatar', 'title'];
+const PRELOAD = ['a_avatar', 'a_close', 'a_fake', 'a_jump', 'a_nog', 'a_real', 'avatar', 'b_avatar', 'b_close', 'b_hang', 'b_jump_hang', 'b_jump_shadow', 'b_neck', 'b_real', 'corridor_empty', 'corridor_shadow', 'ending_bad', 'ending_good', 'fake_noface', 'fake_smile', 'food_chicken', 'food_congee', 'food_malatang', 'g_avatar', 'item_f2', 'item_f3', 'item_f4', 'item_f5', 'item_m2', 'item_m3', 'item_m4', 'item_m5', 'jump_all', 'jump_bed2', 'jump_noface', 'jump_rider', 'jump_smile', 'n_avatar', 'news', 'rider_close', 'rider_real', 's_avatar', 'title'];
 const preloaded = [];
 function preload() { PRELOAD.forEach(n => { const i = new Image(); i.src = IMG(n); preloaded.push(i); }); }
 function fit() {
@@ -1909,8 +2088,16 @@ const DEBUG = new URLSearchParams(location.search).get('ch');
 preload();
 S.stats.start = Date.now();
 if (DEBUG && CH[DEBUG]) {
-  S.shopId = 'mlt'; S.order1 = [{ id: 'm1', name: '招牌麻辣烫', qty: 1, price: 22 }, { id: 'm4', name: '红糖冰粉', qty: 1, price: 8 }]; S.orderTotal = 19.96;
-  S.workId = code4(); S.codes = { 1: code4(), 2: code4(), 3: code4() };
+  mkIds();
+  S.lastOrder = { shopId: 'mlt', items: [{ id: 'm1', name: '招牌麻辣烫', qty: 1, price: 22 }, { id: 'm4', name: '红糖冰粉', qty: 1, price: 8 }], total: 19.96, note: '敲门就好' };
+  S.orders[1] = mkOrder(1);
+  if (DEBUG !== 'c1') Object.assign(S.orders[1], { status: 5, mode: 'error' });
+  if (['c3', 'c3sign'].includes(DEBUG)) {
+    S.lastOrder = { shopId: 'fc', items: [{ id: 'f2', name: '甜辣炸鸡半只', qty: 1, price: 32 }], total: 35, note: '酱料分开装' };
+    S.orders[2] = mkOrder(2); Object.assign(S.orders[2], { status: 5, mode: 'error' });
+  }
+  if (DEBUG === 'c3sign') { S.lastOrder = { shopId: 'ap', items: [{ id: 'ap1', name: '白粥', qty: 1, price: 0 }], total: 0, note: '放门口，别敲门。' }; S.orders[3] = mkOrder(3); }
+  S.order = S.orders[1]; S.canOrder = false;
   S.flags.safeTip = true; S.flags.notifAsk = true;
   REAL.allowed = true; probeReal().catch(() => {});
   startChapter(DEBUG);
